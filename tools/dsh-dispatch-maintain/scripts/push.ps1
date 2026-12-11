@@ -80,7 +80,7 @@ function Invoke-GitHubApiPush {
   if (-not $parent) {
     # git fetch 也可能跟着断，那时 remoteTip 为空并不代表空仓——先问 API 要当前 tip。
     $p = & $ghCli api "$api/commits/main" --jq '.sha' 2>$null
-    if ($p -match '^[0-9a-f]{40}$') { $parent = $p.Trim(); "API 通道：远端 tip 取自 API $($parent.Substring(0, 7))" }
+    if ($p -match '^[0-9a-f]{40}$') { $parent = $p.Trim(); [Console]::Out.WriteLine("API 通道：远端 tip 取自 API $($parent.Substring(0, 7))") }
   }
   if (-not $parent) {
     $seedFile = Join-Path $jsonDir 'seed.json'
@@ -88,7 +88,7 @@ function Invoke-GitHubApiPush {
     [IO.File]::WriteAllText($seedFile, (@{ message = 'init'; content = $seedB64 } | ConvertTo-Json -Compress), $utf8)
     $parent = & $ghCli api -X PUT "$api/contents/.seed" --input $seedFile --jq '.commit.sha' 2>$null
     if ($parent -notmatch '^[0-9a-f]{40}$') { [Console]::Error.WriteLine("API 通道：铺底提交失败 → $parent"); return $null }
-    "API 通道：空仓，已铺底提交 $($parent.Substring(0, 7))"
+    [Console]::Out.WriteLine("API 通道：空仓，已铺底提交 $($parent.Substring(0, 7))")
   }
 
   $files = Get-ChildItem -LiteralPath $CopyPath -Recurse -File | Where-Object { $_.FullName -notmatch '\\\.git\\' }
@@ -114,7 +114,7 @@ function Invoke-GitHubApiPush {
 
   $ref = & $ghCli api -X PATCH "$api/git/refs/heads/main" -f sha=$commitSha -F force=true --jq '.object.sha' 2>$null
   if ($ref -ne $commitSha) { [Console]::Error.WriteLine("API 通道：更新 ref 失败 → $ref"); return $null }
-  "API 通道：已推 $($entries.Count) 个文件，main → $($commitSha.Substring(0, 7))"
+  [Console]::Out.WriteLine("API 通道：已推 $($entries.Count) 个文件，main → $($commitSha.Substring(0, 7))")
   return $commitSha
 }
 
@@ -194,8 +194,17 @@ function Invoke-SanitizedPush {
       'git push 连不上，转 GitHub API 通道'
       $apiSha = Invoke-GitHubApiPush -CopyPath $sanCopy -WorkDir $work -RemoteTip $remoteTip -Message $Message
       if ($apiSha) {
-        "本地副本 HEAD=$head  远端 main=$($apiSha.Substring(0, 7))（内容一致，提交对象不同）"
-        $code = 0
+        # 提交对象不是同一个（远端是 API 现造的 commit），一致性只能按 tree 核——别直接宣称「内容一致」
+        $apiTree = (& $ghCli api "repos/$($cfg.remote)/git/commits/$apiSha" --jq '.tree.sha' 2>$null)
+        $localTree = (& $gitBin -C $sanCopy rev-parse 'HEAD^{tree}')
+        "本地副本 HEAD=$head  远端 main=$($apiSha.Substring(0, 7))"
+        if ($apiTree -and $apiTree.Trim() -eq $localTree.Trim()) {
+          "内容核对：tree 相同（$($localTree.Trim().Substring(0, 7))），提交对象不同属正常"
+          $code = 0
+        } else {
+          [Console]::Error.WriteLine("内容核对失败：远端 tree=$apiTree 副本 tree=$localTree（副本保留在 $sanCopy）")
+          $code = 3
+        }
       } else {
         [Console]::Error.WriteLine("两条通道都失败：副本保留在 $sanCopy，可稍后重跑")
         $code = 3
