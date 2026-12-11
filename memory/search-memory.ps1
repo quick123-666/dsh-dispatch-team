@@ -102,6 +102,12 @@ function Get-Keywords([string]$blob) {
   return @(($Matches[1] -split '[\/、,，]') | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -ge 2 })
 }
 
+# 去虚字后再比：人写「留个底」，词表是「留底」，只差一个「个」就整个漏掉（2026-12-12 实测）。
+# 只对 -Digest 的关键词比对用，普通查询不动——查询是精确语义，去掉虚字反而会误中。
+function Get-Norm([string]$s) {
+  return ($s -replace '[的了是个一要不会把与和这那些吗呢吧啊么就都还也]', '')
+}
+
 $hits = @()
 $topicByAnchor = @{}   # "03#e42" -> 记忆；核条目没有主题字段，靠它指向的卷条目判
 $kwByAnchor = @{}      # "03#e6" -> 关键词数组；核条目靠它借卷条目的词典来打分
@@ -195,13 +201,18 @@ if ($Digest) {
   #      所以门槛定 2：命中一个二字词就算相关，靠排序和 -Max 3 收口，不靠阈值硬卡。
   # 索引行不参与（它没有条目，只是「去哪卷」的目录）。
   $scored = @()
+  $qNorm = Get-Norm $Query
   foreach ($h in $hits) {
     if ($h.Layer -eq '索引') { continue }
     $score = 0
     $why = @()
     if ($h.Topic -and $Query.IndexOf($h.Topic, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $score += 3; $why += "主题:$($h.Topic)" }
     foreach ($k in @($h.Keywords)) {
-      if ($k -and $Query.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $score += $k.Length; $why += $k }
+      if (-not $k) { continue }
+      $kN = Get-Norm $k
+      $hit = ($Query.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+             ($kN.Length -ge 2 -and $qNorm.IndexOf($kN, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+      if ($hit) { $score += $k.Length; $why += $k }
     }
     if ($score -lt 2) { continue }
     $scored += [pscustomobject]@{ Hit = $h; Score = $score; Matched = (($why | Select-Object -Unique) -join '+') }

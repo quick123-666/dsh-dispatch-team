@@ -95,6 +95,16 @@ foreach ($v in $vols) {
     }
     if ($blob -match '状态：(\S+)') { if ($statuses -notcontains $Matches[1]) { $problems.Add(("{0} 的 {1} 状态非法：{2}" -f $v.Name, $head, $Matches[1])) } }
     if ($blob -match '主题：(\S+)') { if ($topics -notcontains $Matches[1]) { $problems.Add(("{0} 的 {1} 主题不在词表：{2}" -f $v.Name, $head, $Matches[1])) } }
+    # 关键词是检索的唯一词典（-Digest 按它打分），所以它本身要过硬：
+    # ≥2 个词（一个词等于没得比）、每个词 ≥2 字（单字会把全库拉进来）、不许重复
+    if ($blob -match '(?m)^-\s关键词：(.+)$') {
+      $kws = @(($Matches[1] -split '[\/、,，]') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+      if ($kws.Count -lt 2) { $problems.Add(("{0} 的 {1} 关键词少于 2 个：{2}" -f $v.Name, $head, ($kws -join '/'))) }
+      $short = @($kws | Where-Object { $_.Length -lt 2 })
+      if ($short.Count -gt 0) { $problems.Add(("{0} 的 {1} 关键词有单字词：{2}（会命中过多）" -f $v.Name, $head, ($short -join ','))) }
+      $dup = @($kws | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name)
+      if ($dup.Count -gt 0) { $problems.Add(("{0} 的 {1} 关键词重复：{2}" -f $v.Name, $head, ($dup -join ','))) }
+    }
   }
   if ($blocks -eq 0) { $problems.Add("$($v.Name) 里没有 `### eN` 条目块") }
 }
