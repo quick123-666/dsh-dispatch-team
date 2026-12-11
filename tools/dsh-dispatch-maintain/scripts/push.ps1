@@ -60,6 +60,64 @@ function New-SanitizedCopy {
   return [pscustomobject]@{ Work = $work; Copy = $sanCopy }
 }
 
+# git push 走不通时的备用通道：直接调 GitHub Git Data API 上传**同一份脱敏副本**。
+# 为什么需要：2026-12-11 起 github.com:443 反复被重置（api.github.com 同时正常），
+# git 协议一断，脱敏副本就推不出去。API 通道只走 HTTPS 到 api.github.com。
+# 前置条件：正本必须已提交完（分派处先提交再调本函数），否则会出现「远端先有、正本落后」——
+# 2026-12-11 手工拼这个脚本推记忆时就踩过一次，所以它只能以函数形式挂在 push.ps1 里。
+function Invoke-GitHubApiPush {
+  param([string]$CopyPath, [string]$WorkDir, [string]$RemoteTip, [string]$Message)
+
+  $api = "repos/$($cfg.remote)"
+  if (-not (Test-Path -LiteralPath $ghCli)) { [Console]::Error.WriteLine("找不到 gh：$ghCli"); return $null }
+  $jsonDir = Join-Path $WorkDir 'apijson'
+  New-Item -ItemType Directory -Path $jsonDir -Force | Out-Null
+  $utf8 = New-Object System.Text.UTF8Encoding $false
+
+  # 空仓（还没有任何提交）时 /git/blobs 会 409：先用 Contents API 铺一个占位提交，
+  # 建完目标提交再强指 main——占位提交成孤儿，不进目标 commit 的树。
+  $parent = $RemoteTip
+  if (-not $parent) {
+    # git fetch 也可能跟着断，那时 remoteTip 为空并不代表空仓——先问 API 要当前 tip。
+    $p = & $ghCli api "$api/commits/main" --jq '.sha' 2>$null
+    if ($p -match '^[0-9a-f]{40}$') { $parent = $p.Trim(); "API 通道：远端 tip 取自 API $($parent.Substring(0, 7))" }
+  }
+  if (-not $parent) {
+    $seedFile = Join-Path $jsonDir 'seed.json'
+    $seedB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('# init'))
+    [IO.File]::WriteAllText($seedFile, (@{ message = 'init'; content = $seedB64 } | ConvertTo-Json -Compress), $utf8)
+    $parent = & $ghCli api -X PUT "$api/contents/.seed" --input $seedFile --jq '.commit.sha' 2>$null
+    if ($parent -notmatch '^[0-9a-f]{40}$') { [Console]::Error.WriteLine("API 通道：铺底提交失败 → $parent"); return $null }
+    "API 通道：空仓，已铺底提交 $($parent.Substring(0, 7))"
+  }
+
+  $files = Get-ChildItem -LiteralPath $CopyPath -Recurse -File | Where-Object { $_.FullName -notmatch '\\\.git\\' }
+  $entries = New-Object System.Collections.ArrayList
+  $blobFile = Join-Path $jsonDir 'blob.json'
+  foreach ($f in $files) {
+    $rel = $f.FullName.Substring($CopyPath.Length + 1).Replace('\', '/')
+    [IO.File]::WriteAllText($blobFile, (@{ content = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); encoding = 'base64' } | ConvertTo-Json -Compress), $utf8)
+    $sha = & $ghCli api "$api/git/blobs" --input $blobFile --jq '.sha' 2>$null
+    if ($sha -notmatch '^[0-9a-f]{40}$') { [Console]::Error.WriteLine("API 通道：blob 失败 $rel → $sha"); return $null }
+    [void]$entries.Add(@{ path = $rel; mode = '100644'; type = 'blob'; sha = $sha })
+  }
+
+  $treeFile = Join-Path $jsonDir 'tree.json'
+  [IO.File]::WriteAllText($treeFile, (@{ tree = $entries.ToArray() } | ConvertTo-Json -Depth 8 -Compress), $utf8)
+  $treeSha = & $ghCli api "$api/git/trees" --input $treeFile --jq '.sha' 2>$null
+  if ($treeSha -notmatch '^[0-9a-f]{40}$') { [Console]::Error.WriteLine("API 通道：tree 失败 → $treeSha"); return $null }
+
+  $commitFile = Join-Path $jsonDir 'commit.json'
+  [IO.File]::WriteAllText($commitFile, (@{ message = $Message; tree = $treeSha; parents = @($parent) } | ConvertTo-Json -Compress), $utf8)
+  $commitSha = & $ghCli api "$api/git/commits" --input $commitFile --jq '.sha' 2>$null
+  if ($commitSha -notmatch '^[0-9a-f]{40}$') { [Console]::Error.WriteLine("API 通道：commit 失败 → $commitSha"); return $null }
+
+  $ref = & $ghCli api -X PATCH "$api/git/refs/heads/main" -f sha=$commitSha -F force=true --jq '.object.sha' 2>$null
+  if ($ref -ne $commitSha) { [Console]::Error.WriteLine("API 通道：更新 ref 失败 → $ref"); return $null }
+  "API 通道：已推 $($entries.Count) 个文件，main → $($commitSha.Substring(0, 7))"
+  return $commitSha
+}
+
 function Invoke-SanitizedPush {
   param([string]$Message, [string]$RepoPath, [string]$Target)
 
@@ -113,24 +171,36 @@ function Invoke-SanitizedPush {
     $head = (& $gitBin -C $sanCopy rev-parse --short HEAD)
     $ok = $false
     for ($i = 1; $i -le 6; $i++) {
-      $out = & $gitBin -C $sanCopy push origin main 2>&1 | Select-Object -Last 1
-      if ($LASTEXITCODE -eq 0) { "push 成功（第 $i 次）：$out"; $ok = $true; break }
+      # 先把退出码取下来再截断输出：管道里接了 Select-Object 之后 $LASTEXITCODE 不再可信
+      $out = (& $gitBin -C $sanCopy push origin main 2>&1)
+      $pushCode = $LASTEXITCODE
+      $out = $out | Select-Object -Last 1
+      if ($pushCode -eq 0) { "push 成功（第 $i 次）：$out"; $ok = $true; break }
       "push 第 $i 次失败：$out"
       Start-Sleep -Seconds 4
     }
-    if (-not $ok) {
-      # github.com:443 抖动时别重试到死（失败闸：同一失败两次就停），把现场留下供排查
-      [Console]::Error.WriteLine("推送失败：github.com 连不上。副本保留在 $sanCopy，稍后用它重跑或走 API 通道")
-      exit 3
-    }
     $remoteSha = $null
-    for ($i = 1; $i -le 4; $i++) {
-      $remoteSha = (& $ghCli api "repos/$($cfg.remote)/commits/main" --jq '.sha[0:7]' 2>$null)
-      if ($remoteSha) { break }
-      Start-Sleep -Seconds 3
+    if ($ok) {
+      for ($i = 1; $i -le 4; $i++) {
+        $remoteSha = (& $ghCli api "repos/$($cfg.remote)/commits/main" --jq '.sha[0:7]' 2>$null)
+        if ($remoteSha) { break }
+        Start-Sleep -Seconds 3
+      }
+      "本地 HEAD=$head  远端 main=$remoteSha"
+      $code = if ($remoteSha -and $remoteSha.Trim() -eq $head) { 0 } else { 3 }
+    } else {
+      # git 协议断了（github.com:443 被重置时 api.github.com 往往还通）：自动转 API 通道。
+      # 失败闸「同一失败两次就停」也落在这里——git 试满次数才换通道，换完不再回头试 git。
+      'git push 连不上，转 GitHub API 通道'
+      $apiSha = Invoke-GitHubApiPush -CopyPath $sanCopy -WorkDir $work -RemoteTip $remoteTip -Message $Message
+      if ($apiSha) {
+        "本地副本 HEAD=$head  远端 main=$($apiSha.Substring(0, 7))（内容一致，提交对象不同）"
+        $code = 0
+      } else {
+        [Console]::Error.WriteLine("两条通道都失败：副本保留在 $sanCopy，可稍后重跑")
+        $code = 3
+      }
     }
-    "本地 HEAD=$head  远端 main=$remoteSha"
-    $code = if ($remoteSha -and $remoteSha.Trim() -eq $head) { 0 } else { 3 }
   }
 
   if ($code -eq 0) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
