@@ -1,0 +1,87 @@
+{
+  "$comment": "dsh-dispatch-team 的维护面：一个仓库 + 三处副本 + 一套规范表。本文件是唯一的路径清单，脚本只读它，不许在脚本里硬编码路径。",
+  "project": "dsh-dispatch-team",
+  "remote": "quick123-666/dsh-dispatch-team",
+  "gitea": {
+    "$comment": "本机 Gitea 那条推送线：推的是**脱敏副本**（原仓含本机绝对路径与用户名，不适合推）。skills.push.ps1 -Remote gitea 走这条路：先跑 dsh-plugin/sanitize.mjs 脱敏（残留检查 + 副本自检），再用 gitea-local-push skill 的 push.mjs 推（自带推送前闸与远端 sha 回读）。",
+    "url": "<GITEA_URL>/admin/dsh-dispatch-team.git",
+    "skill": "C:\\Users\\<USER>\\.dsh\\skills\\gitea-local-push",
+    "workRoot": "<PUSH_WORK_ROOT>",
+    "$workRootNote": "脱敏副本的落脚点。**不能是 %TEMP%**：%TEMP% 在 AppData 下，而护栏 deny 规则含 `**\\AppData\\**`，副本里的护栏自检会把「根内写」也拒掉，verify-guard 报 FAIL 7 组（2026-12-11 实测）。"
+  },
+  "projectDir": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team",
+  "copies": [
+    {
+      "name": "repo",
+      "path": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo",
+      "role": "truth+push",
+      "note": "唯一真相源与 GitHub 推送源，含 .git"
+    },
+    {
+      "name": "desktop",
+      "path": "<PROJECT>",
+      "role": "dsh-runtime",
+      "note": "dsh 正在运行的副本，有 work/ 与 logs/ 现场，只按白名单同步"
+    },
+    {
+      "name": "chat",
+      "path": "<WORKSPACE>",
+      "role": "chat-level",
+      "note": "骨架直接住在该会话根层，同层还有其它项目目录，只碰白名单文件"
+    },
+    {
+      "name": "template",
+      "path": "<KNOWLEDGE_BASE>\\9-Templates\\Agent团队脚手架",
+      "role": "distribute",
+      "note": "库内分发模板"
+    }
+  ],
+  "mustMatch": [
+    "run.ps1",
+    "AGENTS.md",
+    "RULES.md",
+    "docs\\DSH护栏接法.md",
+    "control\\routing.md",
+    "dispatch.ps1",
+    "control\\guard\\pre-tool-use.ps1",
+    "control\\guard\\hooks.json",
+    "dsh-plugin\\index.js",
+    "dsh-plugin\\verify-guard.mjs",
+    "dsh-plugin\\verify-rules-source.mjs",
+    "memory\\MEMORY.md"
+  ],
+  "docs": [
+    "README.md",
+    "README.en.md",
+    "docs\\踩坑-骨架与护栏.md",
+    "docs\\AGENTS-历史与状态.md",
+    "control\\hash-manifest.json",
+    "memory\\README.md",
+    "memory\\lint-memory.ps1",
+    "memory\\search-memory.ps1",
+    "memory\\archive\\INDEX.md",
+    "memory\\archive\\2026-12\\01-护栏与规则.md",
+    "memory\\archive\\2026-12\\02-崩溃与事故.md",
+    "memory\\archive\\2026-12\\03-路由与闸门.md",
+    "memory\\archive\\2026-12\\04-仓库与副本.md"
+  ],
+  "neverTouch": [
+    "control\\write-scope.json",
+    "control\\copies.json",
+    "work\\",
+    "logs\\",
+    "*.bak-*",
+    ".git\\",
+    ".obsidian\\"
+  ],
+  "tables": {
+    "expect": {
+      "SDP": 69,
+      "SDD": 50,
+      "CODE": 55,
+      "PLAN": 57,
+      "PITFALL": 45
+    },
+    "lintSkill": "<APPDATA>/<APP>\\User Data\\Default\\.<APP>\\agent_mode\\workspace\\.user_skills\\kb-project-spec-tables"
+  }
+}

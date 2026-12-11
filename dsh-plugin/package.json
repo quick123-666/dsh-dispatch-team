@@ -1,0 +1,21 @@
+{
+  "name": "@local/dsh-dispatch-team-guard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "把 dsh-dispatch-team 骨架的四层护栏接进 DSH：tools/pre-execute 门禁调用本项目的 control/guard/pre-tool-use.ps1，判定逻辑不搬家。",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "verify-guard.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

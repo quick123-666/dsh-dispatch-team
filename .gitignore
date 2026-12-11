@@ -1,0 +1,8 @@
+# 运行现场与日志：一次派单一个目录，可随时删，不进仓
+work/
+logs/*.jsonl
+*.bak-*
+*.bak-kbsync
+# 备份与系统杂物
+.DS_Store
+Thumbs.db

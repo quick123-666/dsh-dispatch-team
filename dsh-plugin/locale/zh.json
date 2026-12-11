@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "dsh-dispatch-team 四层护栏",
+    "description": "把本项目的 control/guard/pre-tool-use.ps1 接进 DSH 的工具调用门禁：危险动作、保护路径、项目外写入三类判定在 DSH 里也会被拦。判定逻辑不搬家，仍只有那一份脚本。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "$comment": "骨架的四份副本清单。run.ps1 读它比对 mustMatch 的哈希是否处处一致（S15），并核 control\\hash-manifest.json 的登记值（S16）。路径不存在就跳过。记忆三层后 memory\\MEMORY.md（核）进 mustMatch，卷与索引走维护技能的 docs 同步类。本文件属 neverTouch：sync 不同步它，改它要四处手改（repo / desktop / chat / template）。",
+  "copies": [
+    {
+      "name": "repo",
+      "path": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo"
+    },
+    {
+      "name": "desktop",
+      "path": "<PROJECT>"
+    },
+    {
+      "name": "chat",
+      "path": "<WORKSPACE>"
+    },
+    {
+      "name": "template",
+      "path": "<KNOWLEDGE_BASE>\\9-Templates\\Agent团队脚手架"
+    }
+  ],
+  "mustMatch": [
+    "run.ps1",
+    "AGENTS.md",
+    "RULES.md",
+    "docs\\DSH护栏接法.md",
+    "control\\routing.md",
+    "dispatch.ps1",
+    "control\\guard\\pre-tool-use.ps1",
+    "control\\guard\\hooks.json",
+    "dsh-plugin\\index.js",
+    "dsh-plugin\\verify-guard.mjs",
+    "dsh-plugin\\verify-rules-source.mjs",
+    "memory\\MEMORY.md"
+  ],
+  "mayDiffer": [
+    "README.md",
+    "control\\write-scope.json"
+  ]
+}

@@ -1,0 +1,7 @@
+- insert:
+    - id: dsh-dispatch-team-guard
+      name: '@local/dsh-dispatch-team-guard'
+      config:
+        hookScript: '<PROJECT>\.claude\hooks\pre-tool-use.ps1'
+        projectRoot: '<PROJECT>'
+        timeoutMs: 8000

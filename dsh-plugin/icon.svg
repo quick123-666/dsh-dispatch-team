@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Agent team guardrail">
+  <path d="M32 5 L53 13 v19c0 12.5-9 22.6-21 27.4C20 54.6 11 44.5 11 32V13z"
+        fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="22" y="29" width="20" height="15" rx="2.5"
+        fill="none" stroke="currentColor" stroke-width="3"/>
+  <path d="M22 29v-4.5a10 10 0 0 1 20 0V29"
+        fill="none" stroke="currentColor" stroke-width="3"/>
+</svg>

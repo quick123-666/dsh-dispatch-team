@@ -1,0 +1,25 @@
+{
+  "$comment": "第 4 层护栏：写入白名单。项目根内默认允许；根外默认拒绝；deny 优先级最高。改这里等于改权限，改前先备份。",
+  "allowAbsolute": [
+    "<WORKSPACE>"
+  ],
+  "allowRelativeToRoot": [
+    ".",
+    "..\\new-chat-1"
+  ],
+  "deny": [
+    "**\\.ssh\\**",
+    "**\\.dsh\\**",
+    "**\\.credentials*",
+    "**\\.git\\**",
+    "**\\Windows\\**",
+    "**\\Program Files*",
+    "**\\ProgramData\\**",
+    "**\\AppData\\**",
+    "**\\System32\\**"
+  ],
+  "allowUnderDeny": [
+    "<APPDATA>/<APP>\\User Data\\**",
+    "<APPDATA>/<APP>\\User Data\\**"
+  ]
+}
