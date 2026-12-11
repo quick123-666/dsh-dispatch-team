@@ -104,8 +104,19 @@ rm -rf 拦 [R1-destructive] / curl|bash 拦 [R3-pipe-exec] / 根内读放行）�
 2. 试一次越界写（写项目根外）→ 应被拒，并回一句 `[R9-outside]`
 3. `pwsh -NoProfile -File .\run.ps1` → 仍 exit 0
 
-## 五、本仓库当前状态
+## 五、本仓库当前状态（2026-12-12 更新）
 
-- **没装**任何 DSH 插件（路线 A / B 都没走）。
-- `.claude/settings.json` 的 `hooks` 段是**标准 Claude Code 格式**，路线 A 可以直接吃。
-- `AGENTS.md` 已把「DSH 里这四层不生效」标红——别再以为 DSH 里有护栏。
+- **路线 B 已装**：插件在 `~\.dsh\plugins\dsh-dispatch-team-guard`，登记进 `~\.dsh\profiles\desktop\package.json` 的 `dependencies` 与 `dsh.profile.bundles`，`node_modules` 里是指向插件目录的 junction（**没跑 pnpm**，不动 lockfile）。
+- **待重启生效**：插件在宿主启动时加载，当前这轮会话仍是「没护栏」状态。
+- 装/撤都走一个脚本（在仓库里，幂等）：
+
+```powershell
+pwsh -NoProfile -File .\dsh-plugin\install.ps1 -WhatIf    # 只看要改什么
+pwsh -NoProfile -File .\dsh-plugin\install.ps1 -Apply     # 装（会自动备份 profiles\desktop\package.json）
+pwsh -NoProfile -File .\dsh-plugin\install.ps1 -Uninstall # 撤回登记 + junction（重启后彻底不加载）
+```
+
+- 插件配置在 `dsh-plugin\cordis.patch.yml`：`hookScript` 指向**正本仓**的 `control\guard\pre-tool-use.ps1`，`projectRoot` 是正本仓，`audit: true`（第 4 层记账）、`skipReadOnly: true`（只读工具不跑 pwsh，省启动开销）。
+- 四副本都在 `control\write-scope.json` 的 `allowAbsolute` 里——否则护栏以正本仓为根，往桌面/模板/会话副本同步会被判成 `[R9-outside]`。
+- **两个已知代价**：① 每次写类工具调用多一次 `pwsh` 启动（约 0.3–0.8 s）；② 插件若在宿主启动时报错，按 cordis 惯例只影响该插件，但确实需要一次重启来验证。
+- `AGENTS.md` 的「护栏现状」已同步这条状态；重启后按第四节三步验收。

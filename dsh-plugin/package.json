@@ -1,5 +1,5 @@
 {
-  "name": "@local/dsh-dispatch-team-guard",
+  "name": "dsh-dispatch-team-guard",
   "version": "0.1.0",
   "private": true,
   "type": "module",

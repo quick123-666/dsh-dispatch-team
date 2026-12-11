@@ -14,7 +14,8 @@
 
 - 判定逻辑在 `control/guard/*.ps1`（中立位置，不绑宿主），但**仓库不自带运行时，宿主没接线时它们不执行**。
 - 未接线 ⇒ 越界写、删文件、读密钥**都没有拦截**。实测 2026-12-10 22:48：DSH 里几十次工具调用，`logs/tool-log.jsonl` 行数 delta = 0。
-- **收尾钩子已接线（2026-12-12）**：control/guard/stop.ps1 由当前用户 profile 在 pwsh 退出时触发（~\Documents\PowerShell\profile.ps1，进程内调用），每次收尾往 logs\sessions.jsonl 落一行（trigger / 工具调用数 / 记忆年龄 / 最新卷时间），5 分钟内去重。这是本仓唯一真在自动跑的一面；pre-tool-use 那三层仍未接线。
+- **前三层已装，待重启生效（2026-12-12）**：路线 B 插件 `dsh-dispatch-team-guard` 已装进 `~\.dsh\plugins\` 并登记 profile（junction 绕开 pnpm，不动 lockfile），`tools/pre-execute` 调用正本仓 `control/guard/pre-tool-use.ps1`，`audit: true` 每次调用记 `logs\tool-log.jsonl`。**当前宿主进程仍是旧状态，重启 DSH 后才真拦**；装/撤：`dsh-plugin\install.ps1 -Apply|-Uninstall`。
+- **收尾钩子已接线（2026-12-12）**：control/guard/stop.ps1 由当前用户 profile 在 pwsh 退出时触发（~\Documents\PowerShell\profile.ps1，进程内调用），每次收尾往 logs\sessions.jsonl 落一行（trigger / 工具调用数 / 记忆年龄 / 最新卷时间），5 分钟内去重。这是本仓唯一真在自动跑的一面；pre-tool-use 那三层已装插件、待重启生效。
 - DSH 侧当前真正生效的还有本文件（宿主自动注入）。两种接法见 `docs/DSH护栏接法.md`：A 官方桥接器 `@deepseek-ai/dsh-hooks-claude-code` 读 `control/guard/hooks.json`；B 本仓 `dsh-plugin/`。**装不装由人定**。
 
 ## 先闸后做（闸不开，不动手）
@@ -112,6 +113,8 @@ pwsh -NoProfile -File .\run.ps1              # 体检（全部检查项齐全）
 pwsh -NoProfile -File .\run.ps1 -UpdateHash  # mustMatch 改完，重登记 control\hash-manifest.json（在哪处改就在哪处跑）
 pwsh -NoProfile -File .\run.ps1 -Recall      # 记忆召回回归：跑 memory\questions.md 全表，改检索或改关键词后必跑
 pwsh -NoProfile -File .\control\guard\stop.ps1   # 收尾留痕（平时由 profile 自动触发，这里是手动复核）
+pwsh -NoProfile -File .\dsh-plugin\install.ps1 -WhatIf   # 看护栏插件要改什么（-Apply 真装 / -Uninstall 撤回）
+node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不装宿主也能跑，应 FAIL 0 组）
 .\dispatch.ps1 new "把 X 压成一张卡"          # 判车道，生成第 1 步 prompt 包
 .\dispatch.ps1 show                          # 现在该谁干、要写哪个回执文件
 .\dispatch.ps1 submit latest 01-planner.result.json   # 交回执，自动推进下一步
@@ -142,10 +145,11 @@ pwsh -NoProfile -File .\control\guard\stop.ps1   # 收尾留痕（平时由 prof
 | 1 危险动作 | `rm -rf` / 强推 / 管道执行 / `DROP` / 改系统 / 读密钥 → 拦截 | `RULES.md` + `control/guard/pre-tool-use.ps1` |
 | 2 保护路径 | `~/.ssh`、`~/.dsh`、`.git`、`Windows`、`Program Files`、`AppData` → 拒写；`allowUnderDeny` 是例外（agent 自己的工作区 `...\User Data\` 可写，否则改技能文件也被拒） | `RULES.md` R8 + `control/write-scope.json` |
 | 3 项目边界 | 根外写入 → 拒写，白名单见 `allowAbsolute` | `RULES.md` R9 + `control/write-scope.json` |
-| 4 审计 | 每次工具调用追加日志 | `control/guard/post-tool-use.ps1` → `logs/tool-log.jsonl` |
+| 4 审计 | 每次工具调用追加日志（插件内直接写，不依赖 stdin） | `dsh-plugin/index.js` 的 `auditWrite` → `logs/tool-log.jsonl` |
 
 ## 变更记录
 
+- 2026-12-12 前三层接线（路线 B 插件已装）：`control/guard/pre-tool-use.ps1` 之前只离线验过、没人调。本轮把 `dsh-plugin/` 打磨成可装形态并真装进桌面 profile：插件名去掉 `@local` 作用域（cordis 按 `insert.name` 走 node_modules 解析，作用域名与目录名对不上会解析失败），`cordis.patch.yml` 改指向正本仓脚本，新增 `audit`（每次调用直接写 `logs\tool-log.jsonl`，不再依赖 `post-tool-use.ps1` 的 `$input | Out-String`——那写法在 stdin 不关时会挂死）与 `skipReadOnly`（只读工具不跑 pwsh，省 0.3–0.8 s）。安装走 `dsh-plugin/install.ps1`：复制到 `~\.dsh\plugins\`、登记 `dependencies` + `dsh.profile.bundles`、建 junction 指向插件目录（**不跑 pnpm**，不动 lockfile），改前自动备份 profile `package.json`，`-Uninstall` 撤回。同时把四副本路径补进 `control\write-scope.json` 的 `allowAbsolute`——否则护栏以正本仓为根，往桌面/模板/会话副本同步会被判 `[R9-outside]`。验证：`node dsh-plugin/verify-guard.mjs` 21 例 FAIL 0（含 R1/R3/R5/R8/R9 与 C1/C2/C3/C5/C7、中文路径、R8 豁免、自指放行）；假 ctx 跑 `apply` → 根外写 deny、根内写 allow、`rm -rf` deny、只读 allow；装后 `import` 已装模块 exit 0。**生效需重启 DSH**：插件在宿主启动时加载，当前进程仍是旧状态，`logs\tool-log.jsonl` 尚未长出。
 - 2026-12-12 收尾钩子真接线（stop.ps1）：此前 `stop.ps1` 会写 `logs\sessions.jsonl`，但没有任何 host 事件叫它，实测该文件长期不存在——等于「收尾提醒」整件事没发生。现按「进程退出」接入当前用户 profile（`~\Documents\PowerShell\profile.ps1`，`Register-EngineEvent PowerShell.Exiting`，进程内调用不再起子进程），并改脚本：`-Quiet / -Force / -MinIntervalSeconds`（默认 300 秒去重，防一次会话里几十个子进程退出各写一行）、`exit` 改 `return`（不掐宿主、不动 `$LASTEXITCODE`）、记录加 `trigger` 与 `vol_newest`。实测：带 profile 退出 → 落一行 `trigger=pwsh-exit`；紧接着再退 → 去重不写；`-NoProfile` → 不触发；`exit 4` 穿透后外层仍收到 4。踩坑两条：① 原版读 `$input | Out-String` 在 stdin 不关的父进程下会挂死，已彻底不读 payload；② 改 `[ordered]` 块时漏逗号会让整段收尾静默失效（被 try/catch 吞掉，只表现为「不落盘」），所以这段必须有端到端实测。`stop.ps1` 同时进维护技能 `docs` 清单，四副本已同步。DSH 侧另有 `dsh-ledger-hooks` 引擎（`~\.dsh\storages\hooks.json`）但只记事件不执行命令，故未走那条路。
 - 2026-12-12 核单条长度口径统一为 70 字：文档写 `单条 ≤ 60 字`、`lint-memory.ps1` 实判 70，两处对不上。按「以脚本为准」改文档——`lint-memory.ps1` 头注释、`memory\README.md` 表与「写核」条、`memory\MEMORY.md` 文件头、本文件记忆布局表统一为 `单条 ≤ 70 字（含 `- 日期 [状态] 结论 → 卷#eN` 整行）`。60 字这个数从没被任何判据执行过，属于纸面口径。历史行（2026-12-11 那条变更记录、03 卷 e42 原文）保留原字，不改写。
 - 2026-12-12 核条数线 20 → 30：`lint-memory.ps1` 新增 `-CoreMaxEntries`（默认 30）并弃用硬编码 20，`memory\README.md` 表与红线行、本文件记忆布局表同步改 30。体积线 3.5 KB **不动**——按现有条目平均约 112 B 计，30 条约 3.4 KB，真到 30 条时体积线会先卡住，条数上调只是把「先卡哪条」交回体积。负例实测：`-CoreMaxEntries 15` 报 `20 条 > 15 条`、`-CoreMaxKB 1.0` 报 `2.19 KB > 1 KB`，两条线各自独立生效。

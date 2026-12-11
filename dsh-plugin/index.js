@@ -34,6 +34,32 @@ export const Config = {
   projectRoot: { type: 'string', required: true },
   /** 每次调用护栏的超时（毫秒）。超时按放行处理并记一行日志——宁可漏拦，不可卡死会话。 */
   timeoutMs: { type: 'number', required: false, default: 8000 },
+  /** 第 4 层审计：每次工具调用往 <projectRoot>/logs/tool-log.jsonl 追加一行。默认开。 */
+  audit: { type: 'boolean', required: false, default: true },
+  /** 只读工具直接放行、不跑护栏（省一次 pwsh 进程开销）。默认开。 */
+  skipReadOnly: { type: 'boolean', required: false, default: true },
+}
+
+/** 只读工具：不写不删，跑护栏无意义。 */
+const READ_ONLY = new Set(['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite'])
+
+/** 第 4 层审计：一行一次调用，字段对齐 control/guard/post-tool-use.ps1。 */
+function auditWrite(projectRoot, payload) {
+  try {
+    const dir = path.join(projectRoot, 'logs')
+    fs.mkdirSync(dir, { recursive: true })
+    let brief = ''
+    try {
+      brief = JSON.stringify(payload.tool_input ?? {})
+      if (brief.length > 300) brief = brief.slice(0, 300)
+    } catch {
+      brief = ''
+    }
+    const rec = { ts: new Date().toISOString(), tool: payload.tool_name, brief }
+    fs.appendFileSync(path.join(dir, 'tool-log.jsonl'), JSON.stringify(rec) + '\n', 'utf8')
+  } catch {
+    // 记账失败不影响工具调用本身
+  }
 }
 
 /** DSH 工具名 → 护栏脚本认的 Claude Code 工具名 */
@@ -115,10 +141,12 @@ export function apply(ctx, config) {
 
   const disposer = ctx.on('tools/pre-execute', async (exec, next) => {
     const payload = toHookPayload(exec)
-    // 写类工具必须过白名单段；只读工具（Read/Glob/Grep）护栏也放行，直接放行省一次进程开销。
-    if (!isWriteTool(payload.tool_name) && payload.tool_name === 'Bash') {
-      // Bash 仍要过危险动作闸（R1–R6），所以不能跳过。
-    }
+
+    // 第 4 层：先记账（拦不拦都记，审计不能因为被拒而缺行）
+    if (config.audit !== false) auditWrite(projectRoot, payload)
+
+    // 只读工具不跑护栏：判定逻辑对它们只会放行，白付一次进程启动
+    if (config.skipReadOnly !== false && READ_ONLY.has(payload.tool_name)) return next()
 
     let outcome
     try {

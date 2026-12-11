@@ -1,7 +1,12 @@
 - insert:
     - id: dsh-dispatch-team-guard
-      name: '@local/dsh-dispatch-team-guard'
+      name: 'dsh-dispatch-team-guard'
       config:
-        hookScript: '<PROJECT>\.claude\hooks\pre-tool-use.ps1'
-        projectRoot: '<PROJECT>'
+        # 判定逻辑不搬家：指向正本仓的护栏脚本（四副本同步，正本是最新处）
+        hookScript: '<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo\control\guard\pre-tool-use.ps1'
+        projectRoot: '<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo'
         timeoutMs: 8000
+        # 第 4 层审计：每次工具调用往 <projectRoot>\logs\tool-log.jsonl 追加一行
+        audit: true
+        # 只读工具不跑护栏，省一次 pwsh 进程开销
+        skipReadOnly: true
