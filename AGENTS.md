@@ -14,7 +14,8 @@
 
 - 判定逻辑在 `control/guard/*.ps1`（中立位置，不绑宿主），但**仓库不自带运行时，宿主没接线时它们不执行**。
 - 未接线 ⇒ 越界写、删文件、读密钥**都没有拦截**。实测 2026-12-10 22:48：DSH 里几十次工具调用，`logs/tool-log.jsonl` 行数 delta = 0。
-- DSH 侧当前真正生效的只有本文件（宿主自动注入）。两种接法见 `docs/DSH护栏接法.md`：A 官方桥接器 `@deepseek-ai/dsh-hooks-claude-code` 读 `control/guard/hooks.json`；B 本仓 `dsh-plugin/`。**装不装由人定**。
+- **收尾钩子已接线（2026-12-12）**：control/guard/stop.ps1 由当前用户 profile 在 pwsh 退出时触发（~\Documents\PowerShell\profile.ps1，进程内调用），每次收尾往 logs\sessions.jsonl 落一行（trigger / 工具调用数 / 记忆年龄 / 最新卷时间），5 分钟内去重。这是本仓唯一真在自动跑的一面；pre-tool-use 那三层仍未接线。
+- DSH 侧当前真正生效的还有本文件（宿主自动注入）。两种接法见 `docs/DSH护栏接法.md`：A 官方桥接器 `@deepseek-ai/dsh-hooks-claude-code` 读 `control/guard/hooks.json`；B 本仓 `dsh-plugin/`。**装不装由人定**。
 
 ## 先闸后做（闸不开，不动手）
 
@@ -110,6 +111,7 @@
 pwsh -NoProfile -File .\run.ps1              # 体检（全部检查项齐全）+ 副本哈希 + 哈希清单 + 打印今日目标
 pwsh -NoProfile -File .\run.ps1 -UpdateHash  # mustMatch 改完，重登记 control\hash-manifest.json（在哪处改就在哪处跑）
 pwsh -NoProfile -File .\run.ps1 -Recall      # 记忆召回回归：跑 memory\questions.md 全表，改检索或改关键词后必跑
+pwsh -NoProfile -File .\control\guard\stop.ps1   # 收尾留痕（平时由 profile 自动触发，这里是手动复核）
 .\dispatch.ps1 new "把 X 压成一张卡"          # 判车道，生成第 1 步 prompt 包
 .\dispatch.ps1 show                          # 现在该谁干、要写哪个回执文件
 .\dispatch.ps1 submit latest 01-planner.result.json   # 交回执，自动推进下一步
@@ -144,6 +146,7 @@ pwsh -NoProfile -File .\run.ps1 -Recall      # 记忆召回回归：跑 memory\q
 
 ## 变更记录
 
+- 2026-12-12 收尾钩子真接线（stop.ps1）：此前 `stop.ps1` 会写 `logs\sessions.jsonl`，但没有任何 host 事件叫它，实测该文件长期不存在——等于「收尾提醒」整件事没发生。现按「进程退出」接入当前用户 profile（`~\Documents\PowerShell\profile.ps1`，`Register-EngineEvent PowerShell.Exiting`，进程内调用不再起子进程），并改脚本：`-Quiet / -Force / -MinIntervalSeconds`（默认 300 秒去重，防一次会话里几十个子进程退出各写一行）、`exit` 改 `return`（不掐宿主、不动 `$LASTEXITCODE`）、记录加 `trigger` 与 `vol_newest`。实测：带 profile 退出 → 落一行 `trigger=pwsh-exit`；紧接着再退 → 去重不写；`-NoProfile` → 不触发；`exit 4` 穿透后外层仍收到 4。踩坑两条：① 原版读 `$input | Out-String` 在 stdin 不关的父进程下会挂死，已彻底不读 payload；② 改 `[ordered]` 块时漏逗号会让整段收尾静默失效（被 try/catch 吞掉，只表现为「不落盘」），所以这段必须有端到端实测。`stop.ps1` 同时进维护技能 `docs` 清单，四副本已同步。DSH 侧另有 `dsh-ledger-hooks` 引擎（`~\.dsh\storages\hooks.json`）但只记事件不执行命令，故未走那条路。
 - 2026-12-12 核单条长度口径统一为 70 字：文档写 `单条 ≤ 60 字`、`lint-memory.ps1` 实判 70，两处对不上。按「以脚本为准」改文档——`lint-memory.ps1` 头注释、`memory\README.md` 表与「写核」条、`memory\MEMORY.md` 文件头、本文件记忆布局表统一为 `单条 ≤ 70 字（含 `- 日期 [状态] 结论 → 卷#eN` 整行）`。60 字这个数从没被任何判据执行过，属于纸面口径。历史行（2026-12-11 那条变更记录、03 卷 e42 原文）保留原字，不改写。
 - 2026-12-12 核条数线 20 → 30：`lint-memory.ps1` 新增 `-CoreMaxEntries`（默认 30）并弃用硬编码 20，`memory\README.md` 表与红线行、本文件记忆布局表同步改 30。体积线 3.5 KB **不动**——按现有条目平均约 112 B 计，30 条约 3.4 KB，真到 30 条时体积线会先卡住，条数上调只是把「先卡哪条」交回体积。负例实测：`-CoreMaxEntries 15` 报 `20 条 > 15 条`、`-CoreMaxKB 1.0` 报 `2.19 KB > 1 KB`，两条线各自独立生效。
 - 2026-12-12 召回回归表 + `-Recall`：`memory\questions.md` 落 30 条问法（20 条对核条目、7 条对非核高价值条目、2 条待定、1 条必须查空的反例），`memory\test-recall.ps1` 逐条跑 `-Digest` 判锚点出不出现，入口是 `run.ps1 -Recall`。写表当天就逼出 3 条漏检：e43/e45 的关键词只写了参数名与概括词、e1 的问法被 e18 抢答——补口语词后 30/30（2 条 skip）。教训：关键词按「别人会怎么问」写，按「我怎么概括」写等于没写。另外 `run.ps1` 里的局部变量 `$recall` 与开关 `-Recall` 同名（PowerShell 大小写不敏感），会把开关覆盖成字符串并报类型错，已改 `$recallScript`。

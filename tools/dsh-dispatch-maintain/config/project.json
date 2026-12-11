@@ -57,6 +57,7 @@
     "docs\\踩坑-骨架与护栏.md",
     "docs\\AGENTS-历史与状态.md",
     "control\\hash-manifest.json",
+    "control\\guard\\stop.ps1",
     "memory\\README.md",
     "memory\\lint-memory.ps1",
     "memory\\search-memory.ps1",
