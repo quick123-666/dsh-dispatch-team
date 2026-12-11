@@ -1,10 +1,21 @@
 # push.ps1 —— 从推送源提交并推送，带重试与远端核对
 # 用法：pwsh -NoProfile -File scripts\push.ps1 -Message "文档：..." [-Apply] [-Remote gitea|github] [-Sanitize]
-#   不带 -Apply 只做预演（列改动，不提交）
-#   -Remote gitea  推到本机 Gitea（admin/dsh-dispatch-team），推送源先跑脱敏
-#   -Remote github  推到 GitHub 公开仓（默认，保持旧行为）
-#   -Sanitize      显式要求推脱敏副本（与 -Remote gitea 同义，保留旧叫法）
-# 退出码：0 = 已推送且远端与本地一致；1 = 无改动可提交；2 = 用法错；3 = 推送失败或远端不一致
+#
+# ★ 两条线都推**脱敏副本**，不推原仓（原仓含本机绝对路径与用户名，2026-12-11 因为裸推过一次，
+#   公开仓里挂着本机路径，只好删仓重建）。脱敏器是 dsh-plugin\sanitize.mjs，它自带残留检查与
+#   副本自检，退出码非 0 就停——不推。
+#
+#   -Remote gitea   推到本机 Gitea（admin/dsh-dispatch-team），推手是 gitea-local-push 的 push.mjs
+#                   （自带推送前闸与远端 sha 回读）；这条线**保留旧行为**：不带 -Apply 也真推。
+#   -Remote github  推到 GitHub 公开仓（默认），推手是 git push（重试 6 次）+ gh api 回读远端 sha。
+#   -Sanitize       -Remote gitea 的旧叫法，保留兼容。
+#
+# 兄弟线的差异只有两处：远端 URL 与推手。其余（脱敏、建副本仓库、拿远端 tip 当 parent、
+# 保留历史且是 fast-forward）完全共用——两条线不该有两套逻辑。
+#
+# 幂等：副本 tree 与远端 tree 相同时直接「无需推送」exit 0，不再报缺 -Message 那种假故障。
+#
+# 退出码：0 = 已推送或无需推送；1 = 无改动可提交（仅预演）；2 = 用法错；3 = 推送失败或远端不一致
 param(
   [string]$Message = '',
   [switch]$Apply,
@@ -21,129 +32,143 @@ $cfg = Get-Content -LiteralPath (Join-Path $skillRoot 'config\project.json') -Ra
 $repo = @($cfg.copies) | Where-Object { $_.role -eq 'truth+push' } | Select-Object -First 1
 if (-not $repo -or -not (Test-Path -LiteralPath (Join-Path $repo.path '.git'))) { [Console]::Error.WriteLine("推送源不存在或无 .git：$($repo.path)"); exit 2 }
 
-# 远端选择：-Sanitize 是 -Remote gitea 的旧叫法（保留兼容）
 if ($Sanitize -and -not $Remote) { $Remote = 'gitea' }
 if (-not $Remote) { $Remote = 'github' }
 
-# Gitea 那条线推的是**脱敏副本**，不是原仓 —— 原仓里有本机绝对路径与用户名。
-# 走 gitea-local-push skill 的 push.mjs：它自带推送前闸（密钥 / 绝对路径 / 大文件）与远端 sha 回读。
-$giteaSkill = $cfg.gitea.skill
-$giteaPush  = Join-Path $giteaSkill 'scripts\gitea-push.mjs'
-$giteaNode  = 'C:\Program Files\nodejs\node.exe'
+$gitBin  = 'C:\Program Files\Git\bin\git.exe'
+$ghCli   = 'C:\Program Files\GitHub CLI\gh.exe'
+$nodeExe = 'C:\Program Files\nodejs\node.exe'
+if (-not (Test-Path -LiteralPath $nodeExe)) { $nodeExe = 'node' }
+$commitName  = 'Claw Guide 633'
+$commitEmail = 'quick123-666@users.noreply.github.com'
 
-function Invoke-GiteaPush {
-  param([string]$Message, [string]$RepoPath)
-
-  if (-not (Test-Path -LiteralPath $giteaPush)) { [Console]::Error.WriteLine("找不到 gitea-local-push 的 push 脚本：$giteaPush"); exit 2 }
-  if (-not (Test-Path -LiteralPath $giteaNode)) { [Console]::Error.WriteLine("找不到 node：$giteaNode（PATH 上的 node 是转发桩，不可用）"); exit 2 }
-
-  # 脱敏副本：先跑本仓自带的脱敏生成器（残留检查 + 副本自检都在里面，退出码非 0 就是没脱干净）
-  #
-  # ★ 副本**不能放在 %TEMP%**（2026-12-11 实测踩坑）：
-  #   %TEMP% 落在 AppData 下，而护栏自己的 deny 规则里有 `**\AppData\**`
-  #   —— 副本里的护栏脚本一跑就判「根内写」也拒，
-  #   verify-guard 报 FAIL 7 组（全是「本该放行却拒写」）。
-  #   ⇒ 副本必须放在**不在 AppData 下**的地方（这里用 D 盘临时目录）。
-  #   （注释里也别写绝对用户路径：脱敏副本会原样带过去，推送前闸会当
-  #     「绝对用户路径」报 warning，闸虽然只拦 error，但读数会变脏。）
+function New-SanitizedCopy {
+  param([string]$RepoPath, [string]$Target)
   $workRoot = $cfg.gitea.workRoot
   if (-not $workRoot) { $workRoot = '<PUSH_WORK_ROOT>' }
-  $work = Join-Path $workRoot ("dsh-push-gitea-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  # 副本**不能放在 %TEMP%**（2026-12-11 实测踩坑）：%TEMP% 落在 AppData 下，而护栏 deny 规则里有
+  # `**\AppData\**`，副本里的护栏脚本一跑就判「根内写」也拒，verify-guard 报 FAIL 7 组。
+  $work = Join-Path $workRoot ("dsh-push-$Target-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
   $sanCopy = Join-Path $work 'sanitized'
   New-Item -ItemType Directory -Path $work -Force | Out-Null
-  Push-Location $repo.path
+  Push-Location $RepoPath
   try {
     "生成脱敏副本：$sanCopy"
-    & $giteaNode (Join-Path $repo.path 'dsh-plugin\sanitize.mjs') $repo.path $sanCopy
-    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine("脱敏没通过（残留或副本自检不过），不推"); exit 3 }
+    & $nodeExe (Join-Path $RepoPath 'dsh-plugin\sanitize.mjs') $RepoPath $sanCopy
+    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('脱敏没通过（残留或副本自检不过），不推'); exit 3 }
   } finally { Pop-Location }
+  return [pscustomobject]@{ Work = $work; Copy = $sanCopy }
+}
 
-  # 脱敏副本里建仓、指向 Gitea
-  & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy init -b main | Out-Null
-  & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy remote remove origin 2>$null | Out-Null
-  & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy remote add origin $cfg.gitea.url | Out-Null
-  & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy add -A
+function Invoke-SanitizedPush {
+  param([string]$Message, [string]$RepoPath, [string]$Target)
+
+  if ($Target -eq 'gitea') {
+    $url = $cfg.gitea.url
+    $giteaSkill = $cfg.gitea.skill
+    $giteaPush = Join-Path $giteaSkill 'scripts\gitea-push.mjs'
+    if (-not (Test-Path -LiteralPath $giteaPush)) { [Console]::Error.WriteLine("找不到 gitea-local-push 的 push 脚本：$giteaPush"); exit 2 }
+    if ($nodeExe -eq 'node' -or -not (Test-Path -LiteralPath $nodeExe)) { [Console]::Error.WriteLine('找不到 node（PATH 上的 node 是转发桩，不可用）'); exit 2 }
+  } else {
+    $url = "https://github.com/$($cfg.remote).git"
+  }
+
+  $made = New-SanitizedCopy -RepoPath $RepoPath -Target $Target
+  $work = $made.Work
+  $sanCopy = $made.Copy
+
+  & $gitBin -C $sanCopy init -b main | Out-Null
+  & $gitBin -C $sanCopy remote remove origin 2>$null | Out-Null
+  & $gitBin -C $sanCopy remote add origin $url | Out-Null
+  & $gitBin -C $sanCopy add -A
 
   $msgFile = Join-Path $work 'msg.txt'
   [IO.File]::WriteAllText($msgFile, $Message, (New-Object Text.UTF8Encoding $false))
-  & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy -c user.name='Claw Guide 633' -c user.email='quick123-666@users.noreply.github.com' commit -F $msgFile | Out-Null
-  if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine("脱敏副本 commit 失败"); exit 3 }
+  & $gitBin -C $sanCopy -c "user.name=$commitName" -c "user.email=$commitEmail" commit -F $msgFile | Out-Null
+  if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('脱敏副本 commit 失败'); exit 3 }
 
-  # 用远端 tip 当 parent（保留历史，且是 fast-forward，不会跟远端打架）
-  & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy fetch origin main | Out-Null
-  $remoteTip = (& 'C:\Program Files\Git\bin\git.exe' -C $sanCopy rev-parse origin/main 2>$null)
+  # 用远端 tip 当 parent：保留历史，且是 fast-forward，不会跟远端打架
+  $tree = (& $gitBin -C $sanCopy write-tree).Trim()
+  $remoteTip = $null
+  & $gitBin -C $sanCopy fetch --quiet origin main 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) { $remoteTip = (& $gitBin -C $sanCopy rev-parse origin/main 2>$null) }
   if ($remoteTip) {
-    $tree = (& 'C:\Program Files\Git\bin\git.exe' -C $sanCopy write-tree).Trim()
-    $newCommit = (& 'C:\Program Files\Git\bin\git.exe' -C $sanCopy commit-tree $tree -p $remoteTip.Trim() -F $msgFile).Trim()
-    & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy update-ref refs/heads/main $newCommit
-    & 'C:\Program Files\Git\bin\git.exe' -C $sanCopy reset --hard main | Out-Null
+    $remoteTree = (& $gitBin -C $sanCopy rev-parse 'origin/main^{tree}' 2>$null)
+    if ($remoteTree -and $remoteTree.Trim() -eq $tree) {
+      "无需推送：副本内容与远端 tree 一致（$tree）"
+      Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+      exit 0
+    }
+    $newCommit = (& $gitBin -C $sanCopy commit-tree $tree -p $remoteTip.Trim() -F $msgFile).Trim()
+    & $gitBin -C $sanCopy update-ref refs/heads/main $newCommit
+    & $gitBin -C $sanCopy reset --hard main | Out-Null
   }
 
-  # 推（脚本自带推送前闸与远端 sha 回读）
-  & $giteaNode $giteaPush push --repo $sanCopy --branch main
-  $code = $LASTEXITCODE
-  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+  $code = 3
+  if ($Target -eq 'gitea') {
+    & $nodeExe $giteaPush push --repo $sanCopy --branch main
+    $code = $LASTEXITCODE
+  } else {
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $head = (& $gitBin -C $sanCopy rev-parse --short HEAD)
+    $ok = $false
+    for ($i = 1; $i -le 6; $i++) {
+      $out = & $gitBin -C $sanCopy push origin main 2>&1 | Select-Object -Last 1
+      if ($LASTEXITCODE -eq 0) { "push 成功（第 $i 次）：$out"; $ok = $true; break }
+      "push 第 $i 次失败：$out"
+      Start-Sleep -Seconds 4
+    }
+    if (-not $ok) {
+      # github.com:443 抖动时别重试到死（失败闸：同一失败两次就停），把现场留下供排查
+      [Console]::Error.WriteLine("推送失败：github.com 连不上。副本保留在 $sanCopy，稍后用它重跑或走 API 通道")
+      exit 3
+    }
+    $remoteSha = $null
+    for ($i = 1; $i -le 4; $i++) {
+      $remoteSha = (& $ghCli api "repos/$($cfg.remote)/commits/main" --jq '.sha[0:7]' 2>$null)
+      if ($remoteSha) { break }
+      Start-Sleep -Seconds 3
+    }
+    "本地 HEAD=$head  远端 main=$remoteSha"
+    $code = if ($remoteSha -and $remoteSha.Trim() -eq $head) { 0 } else { 3 }
+  }
+
+  if ($code -eq 0) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
   exit $code
 }
 
+# ---- 分派 ----
 if ($Remote -eq 'gitea') {
-  if ($dirty = @(git -C $repo.path status --porcelain)) {
+  $dirty = @(& $gitBin -C $repo.path status --porcelain)
+  if ($dirty.Count -gt 0) {
     "推送源有 $($dirty.Count) 项未提交改动（脱敏副本取的是**工作区当前状态**，这些改动会一起进副本）"
     foreach ($d in $dirty) { "  $d" }
   }
-  if ([string]::IsNullOrWhiteSpace($Message)) { [Console]::Error.WriteLine("提交需要 -Message"); exit 2 }
-  Invoke-GiteaPush -Message $Message -RepoPath $repo.path
+  if ([string]::IsNullOrWhiteSpace($Message)) { [Console]::Error.WriteLine('提交需要 -Message'); exit 2 }
+  Invoke-SanitizedPush -Message $Message -RepoPath $repo.path -Target 'gitea'
 }
 
 Push-Location $repo.path
 try {
-  $dirty = @(git status --porcelain)
+  $dirty = @(& $gitBin status --porcelain)
   "推送源：$($repo.path)"
+  "远端：https://github.com/$($cfg.remote)（推脱敏副本）"
   "待提交改动：$($dirty.Count) 项"
   foreach ($d in $dirty) { "  $d" }
-  if ($dirty.Count -eq 0 -and -not $Apply) { '没有改动（预演结束）'; exit 1 }
 
   if (-not $Apply) {
-    '预演：加 -Apply -Message "..." 才会提交并推送'
+    '预演：加 -Apply -Message "..." 才会提交并推送（本机正本不推原仓，推的是脱敏副本）'
     exit 0
   }
 
-  # 幂等：没有改动就不该报「提交需要 -Message」——那看着像故障，实际是「已经推完了」
-  if ($dirty.Count -eq 0) {
-    $headClean = (git rev-parse --short HEAD)
-    $behind = @(git rev-list 'origin/main..HEAD' 2>$null).Count
-    "本地 HEAD=$headClean  待推提交=$behind"
-    if ($behind -eq 0) { '无需推送：工作区干净且远端已包含本地全部提交'; exit 0 }
-    '工作区干净但本地领先远端，继续推送…'
-  }
-
-  if ([string]::IsNullOrWhiteSpace($Message) -and $dirty.Count -gt 0) { [Console]::Error.WriteLine("提交需要 -Message"); exit 2 }
   if ($dirty.Count -gt 0) {
-    git add -A | Out-Null
-    git -c user.name='Claw Guide 633' -c user.email='quick123-666@users.noreply.github.com' commit -m $Message | Out-Null
-    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine("commit 失败"); exit 3 }
+    if ([string]::IsNullOrWhiteSpace($Message)) { [Console]::Error.WriteLine('提交需要 -Message'); exit 2 }
+    & $gitBin add -A | Out-Null
+    & $gitBin -c "user.name=$commitName" -c "user.email=$commitEmail" commit -m $Message | Out-Null
+    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('commit 失败'); exit 3 }
+  } elseif ([string]::IsNullOrWhiteSpace($Message)) {
+    # 工作区干净时允许不给 -Message：用 HEAD 的提交标题当副本提交信息
+    $Message = (& $gitBin log -1 --pretty=%s).Trim()
   }
-  $head = (git rev-parse --short HEAD)
-
-  $env:GIT_TERMINAL_PROMPT = '0'
-  $ok = $false
-  for ($i = 1; $i -le 8; $i++) {
-    $out = git push origin main 2>&1 | Select-Object -Last 1
-    if ($LASTEXITCODE -eq 0) { "push 成功（第 $i 次）：$out"; $ok = $true; break }
-    "push 第 $i 次失败：$out"
-    Start-Sleep -Seconds 4
-  }
-  if (-not $ok) { '推送失败：github.com:443 抖动，稍后重跑本脚本即可（本地提交已在）'; exit 3 }
-
-  $gh = 'C:\Program Files\GitHub CLI\gh.exe'
-  $remote = 'unknown'
-  if (Test-Path -LiteralPath $gh) {
-    for ($i = 1; $i -le 4; $i++) {
-      $remote = (& $gh api "repos/$($cfg.remote)/commits/main" --jq '.sha[0:7]' 2>$null)
-      if ($remote) { break }
-      Start-Sleep -Seconds 3
-    }
-  }
-  "本地 HEAD=$head  远端 main=$remote"
-  if ($remote -eq $head) { '远端与本地一致'; exit 0 } else { '远端与本地不一致，稍后重试核对'; exit 3 }
+  Invoke-SanitizedPush -Message $Message -RepoPath $repo.path -Target 'github'
 } finally { Pop-Location }
