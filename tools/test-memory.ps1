@@ -84,8 +84,13 @@ Restore 'memory\archive\2026-12\02-崩溃与事故.md'
 
 $cl = Get-Content -LiteralPath $core -Encoding UTF8
 $dup = ($cl | Where-Object { $_ -match '^-\s' } | Select-Object -First 1)
-$pos = 0; for ($k = 0; $k -lt $cl.Count; $k++) { if ($cl[$k] -match '^-\s') { $pos = $k } }
-$out = @(); for ($k = 0; $k -lt $cl.Count; $k++) { $out += $cl[$k]; if ($k -eq $pos) { 1..4 | ForEach-Object { $out += $dup } } }
+$firstEntry = -1; $lastEntry = -1
+for ($k = 0; $k -lt $cl.Count; $k++) { if ($cl[$k] -match '^-\s') { if ($firstEntry -lt 0) { $firstEntry = $k }; $lastEntry = $k } }
+# 不管核现在有几条，都补到 22 条：原先写死「+4 条」，核一瘦身就凑不到超限，用例会假过
+$out = @()
+$out += $cl[0..($firstEntry - 1)]
+1..22 | ForEach-Object { $out += $dup }
+if ($lastEntry + 1 -lt $cl.Count) { $out += $cl[($lastEntry + 1)..($cl.Count - 1)] }
 Set-Content -LiteralPath $core -Value $out -Encoding UTF8
 $null = T 'L3 核22条' 1 { pwsh -NoProfile -File $mLint }
 if ($global:lastOut -match '条目超限') { Note '命中「条目超限」' }
@@ -100,7 +105,10 @@ Restore 'run.ps1'
 # ---- search 参数 ----
 $null = T 'Q1 -Since 未来→无命中' 1 { pwsh -NoProfile -File $mSearch -Query '哈希' -Since '2026-12-31' }
 $null = T 'Q2 多词 AND 半命中→无' 1 { pwsh -NoProfile -File $mSearch -Query '中文路径 不存在的词' }
-$null = T 'Q3 -CoreOnly 只返核' 0 { pwsh -NoProfile -File $mSearch -Query '哈希' -CoreOnly -Max 3 }
+# 查询词从核里现取（核条目会变，写死「哈希」会随核瘦身失效）：取第一条核结论里的头两个字
+$coreProbe = ($dup -replace '^-\s\d{4}-\d{2}-\d{2}\s\[\S+\]\s', '')
+$coreProbe = [regex]::Match($coreProbe, '[\u4e00-\u9fa5]{2,4}').Value
+$null = T 'Q3 -CoreOnly 只返核' 0 { pwsh -NoProfile -File $mSearch -Query $coreProbe -CoreOnly -Max 3 }
 $bad = ($global:lastOut -split "`n" | Where-Object { $_ -match '^\[卷\]|^\[索引\]' }).Count
 Note "-CoreOnly 卷/索引行数=$bad（应 0）"
 $null = T 'Q4 -Max 0 拒绝' 2 { pwsh -NoProfile -File $mSearch -Query '哈希' -Max 0 }
