@@ -161,7 +161,19 @@ try {
     exit 0
   }
 
-  if ($dirty.Count -gt 0) {
+  # 纯「哈希重登记」改动单独用固定信息提交（2026-12-11 踩坑：`run.ps1 -UpdateHash` 的改动被
+  # 塞进调用者给的 -Message，于是出现「标题写脱敏、内容只有 hash-manifest.json」的错位提交）。
+  # 判据是「脏文件只有 control/hash-manifest.json 一个」——若还有别的改动，说明清单是跟着那批
+  # 改动生成的，必须合并提交，否则中间那条提交的清单是过期的（run.ps1 在它上面会报 S16）。
+  $hashOnly = ($dirty.Count -eq 1) -and ($dirty[0] -match 'control/hash-manifest\.json\s*$')
+  if ($hashOnly) {
+    $hashMsg = '哈希：重登记 S16 清单'
+    & $gitBin add -A | Out-Null
+    & $gitBin -c "user.name=$commitName" -c "user.email=$commitEmail" commit -m $hashMsg | Out-Null
+    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('commit 失败（哈希重登记）'); exit 3 }
+    "已单独提交：$hashMsg"
+    if ([string]::IsNullOrWhiteSpace($Message)) { $Message = $hashMsg }
+  } elseif ($dirty.Count -gt 0) {
     if ([string]::IsNullOrWhiteSpace($Message)) { [Console]::Error.WriteLine('提交需要 -Message'); exit 2 }
     & $gitBin add -A | Out-Null
     & $gitBin -c "user.name=$commitName" -c "user.email=$commitEmail" commit -m $Message | Out-Null

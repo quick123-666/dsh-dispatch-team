@@ -98,6 +98,7 @@ pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "AGENTS：补方案闸"
 - **桌面 `write-scope.json` 与 repo 不同是设计**：别「统一」，别备份后覆盖。
 - **`newer-skip` 不是故障**：看到「目标比源新，已拒覆盖」先 `Get-Item` 看两边时间、`git log` 看谁改的，再决定 `-From` 方向或 `-Force`；直接 `-Force` 等于把对方那份扔进 `.bak-`。
 - **`copies.json` 是 neverTouch，改它要四处手改**：repo / desktop / chat / template 各一份，`sync.ps1` 故意不同步它。改完对一眼四处哈希是否一致，否则 `run.ps1` 每处算出不同的副本数。
+- **哈希重登记改动单独提交**：`push.ps1` 遇到「脏文件只有 `control\hash-manifest.json`」时，用固定信息 `哈希：重登记 S16 清单` 提交，不占用你给的 `-Message`。起因 2026-12-11：`-UpdateHash` 的改动被塞进「脱敏：…」名下，出现一条标题与内容不符的提交。反之若还有其他改动，清单跟着那批一起提交（否则中间那条提交的清单过期，`run.ps1` 会报 S16）。
 - **`run.ps1` 曾经是「会话根层新、另三处旧」的隐形漂移**：它当初不在 `mustMatch` 里、`sync` 也不带它，改完体检脚本后另三处跑的还是老版本（实测 3251B vs 6288B）。现已进 `mustMatch`，改它同样要 `-UpdateHash`。
 - **会话根层目录大**（上万文件）：`status.ps1` 只数维护面 14 件，不复刻全树统计。
 
