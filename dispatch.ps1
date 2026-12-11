@@ -7,6 +7,8 @@
 #
 # 设计要点：
 #   - 车道表从 control\routing.md 现读，不在脚本里另写一份（S1 路由只住一处）
+#   - 派单必经记忆检索（2026-12-11）：先跑 memory\search-memory.ps1 -Digest，命中结论
+#     直接写进提示词包。检索不可用就 Fail 4——不查就发不出单，堵住「忘了查」
 #   - 每次只把上游"结论 + 证据路径"交给下游，不传完整历史
 #   - 回执必须是统一 JSON；reviewer 判 fail 回 builder，round>3 升级给人
 #   - 每次派单/交接写 logs\routing.jsonl 与 logs\handoff.jsonl
@@ -82,11 +84,30 @@ function Get-Lane([string]$text) {
     return [pscustomobject]@{ lane = 'planner'; row = 0; fallback = $true; reason = '无车道命中，按兜底交 planner 拆解' }
 }
 
+# ---------- 记忆检索（2026-12-11）：派单的必经前置 ----------
+# 为什么放在这里：核瘦身成指针后（0.4 KB / 2 条），结论都在卷里，
+# 靠「记得去查」等于没查。所以把它挂到唯一必经路径上：查不到就没有提示词包。
+function Get-MemoryDigest([string]$text) {
+    $script = Join-Path $root 'memory\search-memory.ps1'
+    if (-not (Test-Path -LiteralPath $script)) {
+        Fail 4 '缺 memory\search-memory.ps1 —— 记忆检索没接线，不查不许派单'
+    }
+    $out = @(& pwsh -NoProfile -File $script -Query $text -Max 3 -Digest 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+        Fail 4 "记忆检索不可用（exit $LASTEXITCODE）：$(($out -join ' ').Trim())"
+    }
+    $block = ($out -join "`n").Trim()
+    if (-not $block) { Fail 4 '记忆检索没返回任何内容（脚本被改坏了吗？）' }
+    return $block
+}
+
 function New-Prompt($runDir, $state, $role, $note) {
     $step = ($state.steps.Count + 1)
     $agent = Get-Content (Join-Path $root "agents\$role.md") -Raw -Encoding UTF8
     $agent = ($agent -split "(?m)^---\s*$" | Select-Object -Skip 2) -join ''
     $prevText = if ($state.last_output) { $state.last_output } else { '（无，这是第一步）' }
+    # 记忆提示：new 时已检索并存进 state；老运行没有这个字段就现查一次（仍走强制通道）
+    $memHint = if ($state.mem_hint) { $state.mem_hint } else { Get-MemoryDigest $state.task }
     $id = $state.id
     $file = '{0:D2}-{1}.result.json' -f $step, $role
     # 代码围栏用变量拼：可插值 here-string 里反引号是转义符，
@@ -98,6 +119,12 @@ function New-Prompt($runDir, $state, $role, $note) {
 
 ## 任务
 $($state.task)
+
+## 记忆提示（自动检索，2026-12-11 起派单强制带）
+$memHint
+
+- 上面是机器检索出来的相关结论，不用你再去翻记忆；要原文用 `memory\search-memory.ps1 -Query "关键词" -Raw`，只回命中块，禁止整卷读
+- 无命中也要在回执 output 里写一句「查过记忆、无命中」，别把「没查」写成「没有先例」
 
 ## 你的角色说明
 $($agent.Trim())
@@ -172,6 +199,9 @@ switch ($Command) {
 
     'new' {
         if (-not $Arg1) { Fail 1 '用法：dispatch.ps1 new "任务描述"' }
+        # 先查记忆再判车道：查不出来就直接退出（连运行目录都不建），
+        # 这样「忘了查记忆」在脚本层就发不出单，而不是靠人自觉
+        $memHint = Get-MemoryDigest $Arg1
         $route = Get-Lane $Arg1
         $id = 't-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-Slug $Arg1)
         $runDir = Join-Path $work $id
@@ -180,6 +210,7 @@ switch ($Command) {
         $state = [ordered]@{
             id           = $id
             task         = $Arg1
+            mem_hint     = $memHint
             created      = (Get-Date -Format o)
             status       = 'running'
             lane         = $route.lane
@@ -191,10 +222,11 @@ switch ($Command) {
             last_output  = ''
             current      = $null
         }
-        Set-Content (Join-Path $runDir 'task.md') -Encoding UTF8 -Value ("# $id`n`n$($Arg1)`n`n- 车道：$($route.lane)`n- 依据：$($route.reason)`n- 建：$($state.created)")
+        Set-Content (Join-Path $runDir 'task.md') -Encoding UTF8 -Value ("# $id`n`n$($Arg1)`n`n- 车道：$($route.lane)`n- 依据：$($route.reason)`n- 建：$($state.created)`n`n## 记忆提示（自动检索）`n`n$memHint")
         Write-Json (Join-Path $runDir 'state.json') $state
         Write-Output "已建运行：$id"
         Write-Output "车道判定：$($route.lane)（$($route.reason)）"
+        Write-Output "记忆检索：$(($memHint -split "`n")[0])"
         $state = Read-Json (Join-Path $runDir 'state.json')
         New-Prompt $runDir $state $route.lane ''
     }

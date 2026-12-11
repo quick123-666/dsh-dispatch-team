@@ -74,6 +74,7 @@
 |---|---|---|
 | 任何请求（含一句话的小改） | 本文件「先闸后做」的方案闸 | 方案已发出 + 人给过明确放行；两条缺一，只有读的权限 |
 | 任何任务动手前 | `pwsh memory\search-memory.ps1 -Query "<任务关键词>"` | **至少跑一次**：命中就照结论办（要原文加 `-Raw`）；无命中也要写出「查过记忆、无命中」才准动手 |
+| 上一行的机械兜底（2026-12-11 起已接线） | `dispatch.ps1` 的 `Get-MemoryDigest` | 派单必经检索：`new` 先跑 `search-memory.ps1 -Digest`，命中写进提示词包（`## 记忆提示`）与 `state.json.mem_hint`；检索不可用则 `exit 4`，连运行目录都不建。`run.ps1 -Task "…"` 体检时也打一次，落 `work\_memory-hint.md` |
 | 任何任务动手前 | `control/routing.md` | 回执里写出命中的车道号 1–5（或写明兜底 `planner`） |
 | 判出车道之后 | `agents/<角色>.md` | 回执 `role` 与卡面一致；禁令、交付物、输出契约照卡面 |
 | 跨角色交接或收尾 | `control/how-we-work.md` | `done=true` 前三条判据齐全 |
@@ -140,6 +141,8 @@ pwsh -NoProfile -File .\run.ps1 -UpdateHash  # mustMatch 改完，重登记 cont
 | 4 审计 | 每次工具调用追加日志 | `control/guard/post-tool-use.ps1` → `logs/tool-log.jsonl` |
 
 ## 变更记录
+
+- 2026-12-11 记忆检索挂进执行路径（M2）：核瘦身成 0.4 KB / 2 条指针后，「动手前必须查记忆」只是一句纸面规则——护栏没接线，不查没有任何后果，当天就漏了几次。现在改成机械强制：`memory\search-memory.ps1` 新增 `-Digest`（OR 语义、一行一条、恒 exit 0，专供一整句任务描述）；`dispatch.ps1 new` 先检索再判车道，命中注入提示词包 `## 记忆提示` 并存 `state.json.mem_hint`，检索不可用 `exit 4` 且不建运行目录；`run.ps1` 体检多一项「记忆检索可用」，给 `-Task` 就当场打命中结论并落 `work\_memory-hint.md`。验收：`new` 带记忆段 exit 0；临时改名检索脚本后 `new` exit 4 且运行目录数不变；`run.ps1` 全绿 30 项。
 
 - 2026-12-11 核瘦身 + 公开仓禁令上台：核从 19 条砍到只剩「本文件 / `RULES.md` / 角色卡里没有」的少数几条——原来那 17 条与本文件逐条同义，等于把规则抄了第二份，`mustMatch 11 件` 这种过时计数就是漂移证据。同时把「推 GitHub 只推脱敏副本、正本不挂远端」写进禁止段（此前只在我脑子里和技能文档里），核里就不必再占位。
 

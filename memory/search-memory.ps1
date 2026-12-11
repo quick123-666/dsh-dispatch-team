@@ -31,6 +31,13 @@
 .PARAMETER CoreOnly
   只查核，不碰卷（快，用于「这规矩是什么」这类问题）。
 
+.PARAMETER Digest
+  派单器专用的紧凑块（2026-12-11 起被 dispatch.ps1 / run.ps1 强制执行）。
+  与普通查询的三点不同，都是为了让「一整句任务描述」也能出提示：
+  - 匹配改成 OR（任一关键词命中即算），普通查询是 AND；
+  - 每条只回一行「[锚点] 结论」，超过 90 字截断；
+  - 无命中、甚至参数为空，也 exit 0（这是钩子，不是查询，不能把调用方卡死）。
+
 .EXAMPLE
   pwsh memory\search-memory.ps1 -Query "中文路径"
   pwsh memory\search-memory.ps1 -Query "哈希" -Topic 副本 -Max 3
@@ -47,11 +54,15 @@ param(
   [string]$Since = '',
   [int]$Max = 5,
   [switch]$Raw,
-  [switch]$CoreOnly
+  [switch]$CoreOnly,
+  [switch]$Digest
 )
 
 $ErrorActionPreference = 'Stop'
-if ([string]::IsNullOrWhiteSpace($Query)) { [Console]::Error.WriteLine('拒绝：必须给 -Query（关键词，多个用空格分隔）。'); exit 2 }
+if ([string]::IsNullOrWhiteSpace($Query)) {
+  if ($Digest) { Write-Output '（查过：任务描述为空，无可检索关键词）'; exit 0 }
+  [Console]::Error.WriteLine('拒绝：必须给 -Query（关键词，多个用空格分隔）。'); exit 2
+}
 if ($Max -lt 1) { [Console]::Error.WriteLine('-Max 至少 1。'); exit 2 }
 
 $memDir = $PSScriptRoot
@@ -60,7 +71,13 @@ $idx = Join-Path $memDir 'archive\INDEX.md'
 $arcRoot = Join-Path $memDir 'archive'
 if (-not (Test-Path -LiteralPath $core)) { [Console]::Error.WriteLine("缺核心记忆：$core"); exit 2 }
 
+# -Digest：一整句任务描述会被 AND 语义卡死（非要每个词都出现才算命中），
+# 所以只取前 8 个像词的关键词，并改成 OR。普通查询维持 AND。
 $terms = @($Query -split '\s+' | Where-Object { $_ })
+if ($Digest) {
+  $terms = @($terms | Where-Object { $_.Length -ge 2 -and $_ -match '[\p{L}\p{N}]' } | Select-Object -Unique -First 8)
+  if ($terms.Count -eq 0) { Write-Output '（查过：任务描述里没有可用关键词）'; exit 0 }
+}
 $sinceDate = $null
 if ($Since) { try { $sinceDate = [datetime]::ParseExact($Since, 'yyyy-MM-dd', $null) } catch { [Console]::Error.WriteLine("-Since 格式应为 yyyy-MM-dd：$Since"); exit 2 } }
 # 状态词表外一律拒：写错一个字就静默返回 0 条，等于把「查过没命中」变成假证据
@@ -71,6 +88,10 @@ if ($Status -and $Status -notin @('生效', '已被取代', '仅历史')) {
 
 function Test-Match {
   param([string]$Text)
+  if ($Digest) {
+    foreach ($t in $terms) { if ($Text -match [regex]::Escape($t)) { return $true } }
+    return $false
+  }
   foreach ($t in $terms) { if ($Text -notmatch [regex]::Escape($t)) { return $false } }
   return $true
 }
@@ -144,6 +165,24 @@ foreach ($line in (Get-Content -LiteralPath $core -Encoding UTF8)) {
     Layer = '核'; Anchor = $(if ($anchor) { $anchor } else { '（无锚点）' }); Where = 'MEMORY.md'; LineNo = 0
     Text = $eBody; Block = $line.Trim(); Superseded = ($eStatus -eq '已被取代')
   }
+}
+
+# ---- -Digest：给派单器的一行一条，恒 exit 0 ----
+if ($Digest) {
+  if ($hits.Count -eq 0) {
+    Write-Output "（查过记忆：无命中「$(($terms -join ' ') )」，按无先例处理）"
+    exit 0
+  }
+  $pick = @($hits |
+    Sort-Object @{ Expression = { if ($_.Superseded) { 1 } else { 0 } } }, @{ Expression = { if ($_.Layer -eq '核') { 0 } else { 1 } } } |
+    Select-Object -First $Max)
+  Write-Output "命中 $($hits.Count) 条，取前 $($pick.Count) 条（查过记忆，非空即是结论）"
+  foreach ($h in $pick) {
+    $line = ($h.Text -replace '\s+', ' ').Trim()
+    if ($line.Length -gt 90) { $line = $line.Substring(0, 90) + '…' }
+    Write-Output "- [$($h.Anchor)] $line"
+  }
+  exit 0
 }
 
 if ($hits.Count -eq 0) {

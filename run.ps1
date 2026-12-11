@@ -1,14 +1,17 @@
-# run.ps1 —— 一键入口：体检 + 打印今日目标
-# 用法：pwsh -NoProfile -File .\run.ps1 [-Quiet]
+# run.ps1 —— 一键入口：体检 + 记忆检索 + 打印今日目标
+# 用法：pwsh -NoProfile -File .\run.ps1 [-Quiet] [-Task "这次要做什么"]
 #       pwsh -NoProfile -File .\run.ps1 -UpdateHash   # mustMatch 改完，重登记 control\hash-manifest.json
+# 2026-12-11 起体检多一项：记忆检索必须可用，且给了 -Task 就当场把命中结论打出来
+#   （核瘦身成指针后，结论都在卷里；不在这里拦一道，「忘了查」就没人兜）
 param(
     [switch]$Quiet,
     [switch]$UpdateHash,
+    [string]$Task = '',
     # 兜住多余/未知参数：参数绑定阶段不能用来判断合法性（S12），先收下再自己判
     [Parameter(ValueFromRemainingArguments = $true)]$Rest
 )
 if ($Rest) {
-    [Console]::Error.WriteLine("未知参数：$($Rest -join ' ')（本脚本只认 -Quiet / -UpdateHash）")
+    [Console]::Error.WriteLine("未知参数：$($Rest -join ' ')（本脚本只认 -Quiet / -UpdateHash / -Task）")
     exit 1
 }
 
@@ -148,11 +151,41 @@ if (Test-Path -LiteralPath $memLint) {
     $memCheck = '记忆体检通过（核/卷/索引四项红线）'
 }
 
+# 记忆检索可用性（M2，2026-12-11）：核只剩指针，检索就是取用记忆的唯一通道。
+# 这里只验「通道通不通」（-Digest 恒 exit 0）；给了 -Task 再当场把命中结论打出来。
+$searchCheck = '（跳过：无 memory\search-memory.ps1）'
+$memHint = ''
+$search = Join-Path $root 'memory\search-memory.ps1'
+if (Test-Path -LiteralPath $search) {
+    $probe = @(& pwsh -NoProfile -File $search -Query '闸门 副本' -Max 1 -Digest 2>&1)
+    if ($LASTEXITCODE -ne 0 -or -not ($probe -join '').Trim()) {
+        Write-Output ($probe -join "`n")
+        Write-Output '记忆检索不可用（M2）：dispatch.ps1 new 会因此拒绝派单——先修 memory\search-memory.ps1'
+        exit 1
+    }
+    $searchCheck = '记忆检索可用（派单时自动带进提示词）'
+    if ($Task) {
+        $memHint = (@(& pwsh -NoProfile -File $search -Query $Task -Max 3 -Digest 2>&1) -join "`n").Trim()
+        if (-not $Quiet) {
+            $hintFile = Join-Path $root 'work\_memory-hint.md'
+            $hintDir = Split-Path -Parent $hintFile
+            if (-not (Test-Path $hintDir)) { New-Item -ItemType Directory -Path $hintDir -Force | Out-Null }
+            Set-Content -LiteralPath $hintFile -Encoding UTF8 -Value ("# 记忆提示（$((Get-Date).ToString('yyyy-MM-dd HH:mm'))）`n`n任务：$Task`n`n$memHint")
+        }
+    }
+}
+
 if (-not $Quiet) {
     Write-Output "=== 体检通过（$($required.Count) 项齐全）==="
     Write-Output "副本校验：$copyCheck"
     Write-Output "哈希清单：$manCheck"
     Write-Output "记忆体检：$memCheck"
+    Write-Output "记忆检索：$searchCheck"
+    if ($memHint) {
+        Write-Output ""
+        Write-Output "=== 记忆提示（本次任务）==="
+        Write-Output $memHint
+    }
     foreach ($d in 'logs','memory\planner','memory\researcher','memory\builder','memory\reviewer','memory\router') {
         $p = Join-Path $root $d
         if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
