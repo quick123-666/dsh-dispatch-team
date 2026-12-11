@@ -2,8 +2,9 @@
   "$comment": "dsh-dispatch-team 的维护面：一个仓库 + 三处副本 + 一套规范表。本文件是唯一的路径清单，脚本只读它，不许在脚本里硬编码路径。",
   "project": "dsh-dispatch-team",
   "remote": "quick123-666/dsh-dispatch-team",
+  "$remoteNote": "正本仓（copies.role=truth+push 那处）自 2026-12-11 起**不挂任何 git 远端**：对外两个远端都只收脱敏副本，正本历史不出本机。这个字段只给 push.ps1 拼 URL 与 gh api 回读用。",
   "gitea": {
-    "$comment": "本机 Gitea 那条推送线：推的是**脱敏副本**（原仓含本机绝对路径与用户名，不适合推）。skills.push.ps1 -Remote gitea 走这条路：先跑 dsh-plugin/sanitize.mjs 脱敏（残留检查 + 副本自检），再用 gitea-local-push skill 的 push.mjs 推（自带推送前闸与远端 sha 回读）。",
+    "$comment": "本机 Gitea 那条推送线：推的是**脱敏副本**（原仓含本机绝对路径与用户名，不适合推）。skills.push.ps1 -Remote gitea 走这条路：先跑 dsh-plugin/sanitize.mjs 脱敏（残留检查 + 副本自检），再用 gitea-local-push skill 的 push.mjs 推（自带推送前闸与远端 sha 回读）。GitHub 那条线复用同一套脱敏与建副本逻辑，只换远端 URL 与推手。",
     "url": "<GITEA_URL>/admin/dsh-dispatch-team.git",
     "skill": "C:\\Users\\<USER>\\.dsh\\skills\\gitea-local-push",
     "workRoot": "<PUSH_WORK_ROOT>",

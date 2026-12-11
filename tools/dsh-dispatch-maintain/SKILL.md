@@ -16,7 +16,7 @@ description: dsh-dispatch-team（单执行体多角色工作流骨架）的专�
 
 | 对象 | 路径 | 角色 |
 |---|---|---|
-| 库内仓库副本 | `<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo` | 唯一真相源 + GitHub 推送源（含 .git） |
+| 库内仓库副本 | `<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo` | 唯一真相源（含 .git，**不挂远端**；推 GitHub 由 `push.ps1` 生成脱敏副本代劳） |
 | 桌面副本 | `<PROJECT>` | dsh 正在运行的现场，有 work/ logs/ |
 | 会话根层副本 | `<WORKSPACE>` | 骨架住在会话根层，同层还有别的项目目录 |
 | 分发模板 | `<KNOWLEDGE_BASE>\9-Templates\Agent团队脚手架` | 新项目复制用 |
@@ -26,9 +26,9 @@ description: dsh-dispatch-team（单执行体多角色工作流骨架）的专�
 
 维护面内的文件分三档：
 
-- **mustMatch（11 件，必须字节一致）**：`run.ps1`、AGENTS.md、RULES.md、docs\DSH护栏接法.md、control\routing.md、dispatch.ps1、control\guard\pre-tool-use.ps1、control\guard\hooks.json、dsh-plugin\index.js、dsh-plugin\verify-guard.mjs、dsh-plugin\verify-rules-source.mjs
+- **mustMatch（必须字节一致；清单只认 `control\copies.json`，不在这里抄份数）**：`run.ps1`、AGENTS.md、RULES.md、docs\DSH护栏接法.md、control\routing.md、dispatch.ps1、control\guard\pre-tool-use.ps1、control\guard\hooks.json、dsh-plugin\index.js、dsh-plugin\verify-guard.mjs、dsh-plugin\verify-rules-source.mjs、memory\MEMORY.md
 - **docs（5 份，四处都在且同步）**：README.md、README.en.md、docs\踩坑-骨架与护栏.md、docs\AGENTS-历史与状态.md、control\hash-manifest.json
-- **哈希清单（S16）**：`control\hash-manifest.json` 登记 mustMatch 各件的期望 SHA256，`run.ps1 -UpdateHash` 重登记；`run.ps1` 在每个副本都拿自己那 11 件比对登记值——抓「几处一起改错」与「清单过期」，这两件事 S15 的「彼此相同」抓不到。
+- **哈希清单（S16）**：`control\hash-manifest.json` 登记 mustMatch 各件的期望 SHA256，`run.ps1 -UpdateHash` 重登记；`run.ps1` 在每个副本都拿自己那份清单比对登记值——抓「几处一起改错」与「清单过期」，这两件事 S15 的「彼此相同」抓不到。
 - **neverTouch（永不覆盖）**：`control\write-scope.json`（桌面 593B / repo 555B，故意不同）、`control\copies.json`、`memory\MEMORY.md`、`work\`、`logs\`、`*.bak-*`
 
 ## 二、四条铁律
@@ -37,7 +37,7 @@ description: dsh-dispatch-team（单执行体多角色工作流骨架）的专�
    - **自动兜底**：`sync.ps1` 自带「目标更新」闸——目标文件比源新（容差 5 秒）就标 `newer-skip` 拒覆盖、退出码 1；确要覆盖加 `-Force`。它只挡「方向选错」，不替你判内容谁对。
 2. **只动白名单。** 白名单外的文件一个都不碰，尤其桌面 `write-scope.json` 与 `MEMORY.md`；`sync.ps1` 命中 neverTouch 直接拒跑。
 3. **改前必留底。** 覆盖目标文件前自动写 `<文件>.bak-<yyyyMMdd-HHmmss>`；桌面已有 10 个 `*.bak-*`，不要当垃圾清。
-4. **幂等可重跑。** 同日重跑 `sync` 全是 noop；`push` 无改动退出码 1 不算失败；`tables` 重跑结论不变。
+4. **幂等可重跑。** 同日重跑 `sync` 全是 noop；`push` 靠「副本 tree 与远端 tree 相同」短路，返回 0 并打印「无需推送」；`tables` 重跑结论不变。
 
 ## 三、标准流程
 
@@ -47,7 +47,7 @@ $S = "<APPDATA>/<APP>\User Data\Default\.<APP>\agent_mode\workspace\.user_skills
 pwsh -NoProfile -File "$S\status.ps1"          # 1 体检：四副本哈希矩阵 + git/远端 + 六表
 pwsh -NoProfile -File "$S\sync.ps1"            # 2 预演，只打印计划，不写盘
 pwsh -NoProfile -File "$S\sync.ps1" -Apply     # 3 真同步（自动 bak + 逐处跑 run.ps1）
-pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "docs：..."   # 4 提交+推送+远端核对
+pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "docs：..."   # 4 提交正本 + 生成脱敏副本 + 推送 + 远端核对
 pwsh -NoProfile -File "$S\tables.ps1" -Lint    # 5 表体检（阻塞项必须 0）
 ```
 
@@ -59,6 +59,8 @@ pwsh -NoProfile -File .\run.ps1 -UpdateHash    # 重登记 control\hash-manifest
 
 顺序反了会看到「哈希清单不符（S16）」——那是闸在工作，不是脚本坏了：回到改的那处重登记、再 sync。
 
+**推 GitHub 只有一条路：`push.ps1`（两条远端线都推脱敏副本）。** 正本仓自 2026-12-11 起**不挂远端**（`git remote -v` 为空是设计）：远端跑的是脱敏副本的独立历史，正本历史不出本机。所以别在正本里 `git push` / `git pull`，也别拿 `git status` 的领先/落后数判断同步——那个数只对同一条历史成立（2026-12-11 就因为正本还挂着已删旧仓的 origin，`ahead 5` 看着像没同步）。要看同步看 `status.ps1` 或 `gh api repos/<remote>/commits/main`。
+
 反向同步（会话根层/桌面先改的场合）：
 
 ```powershell
@@ -66,7 +68,7 @@ pwsh -NoProfile -File "$S\sync.ps1" -From chat -Apply
 pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "AGENTS：补方案闸"
 ```
 
-改完必须能看到 `run.ps1  exit=0` 且输出「副本一致（4 处 × 11 文件）」和「哈希清单：相符（11 件）」。计数跟着 `copies.json` 走，别把数字抄进别的文档。
+改完必须能看到 `run.ps1  exit=0` 且输出「副本一致」与「哈希清单：相符」。**件数跟着 `copies.json` 走**，别把数字抄进别的文档（抄了必漂移）。
 
 ## 四、命令参考
 
@@ -74,7 +76,7 @@ pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "AGENTS：补方案闸"
 |---|---|---|
 | `status.ps1` | `-Json` 出机读 JSON | 0 无漂移；1 有漂移/缺件/表异常 |
 | `sync.ps1` | `-From repo\|desktop\|chat\|template`、`-Set code\|docs\|all`、`-Apply`、`-Force`（越过「目标更新」闸） | 0 成功；1 有失败或目标更新被拒 |
-| `push.ps1` | `-Message "..."`、`-Apply` | 0 已推且远端一致；1 无改动；2 用法错；3 推送失败/远端不一致 |
+| `push.ps1` | `-Message "..."`、`-Apply`、`-Remote gitea\|github`（两条线都推脱敏副本；gitea 保留「不带 -Apply 也真推」的旧行为，github 不带 -Apply 只预演）、`-Sanitize`（= `-Remote gitea` 旧叫法） | 0 已推或无需推送；1 无改动（仅 github 预演）；2 用法错；3 推送失败/远端不一致 |
 | `tables.ps1` | `-Lint` 追加官方体检 | 0 全过；1 有阻塞项 |
 
 ## 五、表的口径（当前基线，会变，靠脚本读不靠记）
@@ -88,7 +90,8 @@ pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "AGENTS：补方案闸"
 
 ## 六、已知失败模式
 
-- **github.com:443 间歇丢包**（api.github.com 同时 200）：`push.ps1` 自带 8 次重试 + 远端 sha 核对；仍失败就重跑脚本，本地提交不会丢。
+- **github.com:443 间歇丢包**（api.github.com 同时 200）：`push.ps1` 自带 6 次重试 + 远端 sha 核对；失败时把副本留在 `<PUSH_WORK_ROOT>\dsh-push-<target>-<时间戳>`（不删现场），可重跑，也可改用 Git API 顶上（blob→tree→commit→强指 main）。2026-12-11 公开仓重建就是走的 API 通道，代价是远端 commit 与本地副本不同对象、一致性只能按内容验。
+- **正本仓 `git remote -v` 为空是设计**（2026-12-11 主动移除）：远端只有脱敏副本的历史，`git status` 的领先/落后和 `git push` 都失去意义。要恢复远端一条 `git remote add origin <url>` 即可，但恢复后**不要**直接 push——那等于把本机路径再挂回公开页。
 - **`git fetch` 可能整段失败**：远端状态改走 `gh api repos/.../commits/main`。
 - **Bash 不可用**：本机只能 `PowerShell` 工具跑 pwsh，别写 bash 语法。
 - **开关与变量同名会炸**：`param([switch]$Lint)` 之后不能再写 `$lint = ...`（PowerShell 变量名大小写不敏感，等于给 switch 赋字符串）。新增脚本沿用 `$xxxPath` 这类后缀。
@@ -102,5 +105,5 @@ pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "AGENTS：补方案闸"
 
 - `kb-project-spec-tables`：造表、复制五表、体检规则本体。本项目只是它的一个实例。
 - `kb-carrot-workdesk`：任务看板状态推进，与副本无关。
-- `gitea-local-push`：推本机 Gitea；本项目推 GitHub 用本技能的 `push.ps1`。
+- `gitea-local-push`：提供推本机 Gitea 的推手（`push.ps1 -Remote gitea` 调它的 `push.mjs`）；GitHub 那条线用本技能自带的 `git push` + `gh api` 回读。
 - 需要给骨架换宿主接线（DSH hooks）时改 `docs\DSH护栏接法.md` 与 `control\guard\`，改完回来跑本技能第 3、4 步。
