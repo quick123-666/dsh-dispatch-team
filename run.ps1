@@ -1,17 +1,19 @@
 # run.ps1 —— 一键入口：体检 + 记忆检索 + 打印今日目标
 # 用法：pwsh -NoProfile -File .\run.ps1 [-Quiet] [-Task "这次要做什么"]
 #       pwsh -NoProfile -File .\run.ps1 -UpdateHash   # mustMatch 改完，重登记 control\hash-manifest.json
+#       pwsh -NoProfile -File .\run.ps1 -Recall   # 记忆召回回归：跑 memory\questions.md 全表(30 条)
 # 2026-12-11 起体检多一项：记忆检索必须可用，且给了 -Task 就当场把命中结论打出来
 #   （核瘦身成指针后，结论都在卷里；不在这里拦一道，「忘了查」就没人兜）
 param(
     [switch]$Quiet,
     [switch]$UpdateHash,
     [string]$Task = '',
+    [switch]$Recall,
     # 兜住多余/未知参数：参数绑定阶段不能用来判断合法性（S12），先收下再自己判
     [Parameter(ValueFromRemainingArguments = $true)]$Rest
 )
 if ($Rest) {
-    [Console]::Error.WriteLine("未知参数：$($Rest -join ' ')（本脚本只认 -Quiet / -UpdateHash / -Task）")
+    [Console]::Error.WriteLine("未知参数：$($Rest -join ' ')（本脚本只认 -Quiet / -UpdateHash / -Task / -Recall）")
     exit 1
 }
 
@@ -175,6 +177,14 @@ if (Test-Path -LiteralPath $search) {
     }
 }
 
+# 记忆召回回归（2026-12-12）：改了 search-memory.ps1 的分词/打分/门槛，或给卷条目改了关键词，就跑这一条。
+# 为什么放这里：漏检是静默失败（查了、没报错、但没命中），不进体检入口就没人跑。
+if ($Recall) {
+    $recallScript = Join-Path $root 'memory\test-recall.ps1'
+    if (-not (Test-Path -LiteralPath $recallScript)) { Write-Output '缺 memory\test-recall.ps1'; exit 1 }
+    & pwsh -NoProfile -File $recallScript
+    exit $LASTEXITCODE
+}
 if (-not $Quiet) {
     Write-Output "=== 体检通过（$($required.Count) 项齐全）==="
     Write-Output "副本校验：$copyCheck"
