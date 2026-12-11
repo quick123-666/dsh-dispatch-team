@@ -91,16 +91,27 @@ function Invoke-GitHubApiPush {
     [Console]::Out.WriteLine("API 通道：空仓，已铺底提交 $($parent.Substring(0, 7))")
   }
 
-  $files = Get-ChildItem -LiteralPath $CopyPath -Recurse -File | Where-Object { $_.FullName -notmatch '\\\.git\\' }
+  # 按 **git 对象** 上传，不按工作区文件上传：工作区里可能是 CRLF（core.autocrlf 检出时换过），
+  # 而提交里存的是 LF。照工作区字节上传会得到内容等价但字节不同的树，tree 核对必然对不上
+  # （2026-12-11 实测：远端 tree=a8b6b1e / 副本 tree=914fd43，文件数一致、逐字节不同）。
+  # 所以枚举路径用 `ls-tree -r`，取内容用 `cat-file blob`（经 cmd 重定向，避免 PowerShell 管道改字节）。
+  $lsLines = & $gitBin -c core.quotepath=false -C $CopyPath ls-tree -r HEAD
+  if ($LASTEXITCODE -ne 0 -or -not $lsLines) { [Console]::Error.WriteLine("API 通道：读不到副本的 git 树"); return $null }
   $entries = New-Object System.Collections.ArrayList
   $blobFile = Join-Path $jsonDir 'blob.json'
-  foreach ($f in $files) {
-    $rel = $f.FullName.Substring($CopyPath.Length + 1).Replace('\', '/')
-    [IO.File]::WriteAllText($blobFile, (@{ content = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); encoding = 'base64' } | ConvertTo-Json -Compress), $utf8)
+  $blobBin = Join-Path $jsonDir 'blob.bin'
+  foreach ($ln in $lsLines) {
+    if ($ln -notmatch '^(\d{6}) (blob) ([0-9a-f]{40})\t(.+)$') { continue }
+    $mode = $Matches[1]; $objSha = $Matches[3]; $rel = $Matches[4]
+    & cmd.exe /c ('"' + $gitBin + '" -C "' + $CopyPath + '" cat-file blob ' + $objSha + ' > "' + $blobBin + '"') 2>$null
+    if (-not (Test-Path -LiteralPath $blobBin)) { [Console]::Error.WriteLine("API 通道：取对象失败 $rel"); return $null }
+    [IO.File]::WriteAllText($blobFile, (@{ content = [Convert]::ToBase64String([IO.File]::ReadAllBytes($blobBin)); encoding = 'base64' } | ConvertTo-Json -Compress), $utf8)
     $sha = & $ghCli api "$api/git/blobs" --input $blobFile --jq '.sha' 2>$null
     if ($sha -notmatch '^[0-9a-f]{40}$') { [Console]::Error.WriteLine("API 通道：blob 失败 $rel → $sha"); return $null }
-    [void]$entries.Add(@{ path = $rel; mode = '100644'; type = 'blob'; sha = $sha })
+    if ($sha -ne $objSha) { [Console]::Error.WriteLine("API 通道：blob 字节不一致 $rel（本地 $($objSha.Substring(0,7)) / 远端 $($sha.Substring(0,7))）"); return $null }
+    [void]$entries.Add(@{ path = $rel; mode = $mode; type = 'blob'; sha = $sha })
   }
+  [Console]::Out.WriteLine("API 通道：按 git 对象上传 $($entries.Count) 个文件")
 
   $treeFile = Join-Path $jsonDir 'tree.json'
   [IO.File]::WriteAllText($treeFile, (@{ tree = $entries.ToArray() } | ConvertTo-Json -Depth 8 -Compress), $utf8)
