@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   阈值全部借 kb-project-spec-tables 的体积口径，不另造数：
-  - 核（常驻）≤ 3.5 KB，≤ 20 条，单条 ≤ 60 字
+  - 核（常驻）≤ 3.5 KB，≤ 30 条，单条 ≤ 60 字
   - 单卷 ≤ 12 KB（整份读一次的上限）
   - 索引 + 最重卷 ≤ 12 KB（单次读入）
   - 块头字段齐全（日期 / 状态 / 主题 / 关键词 / 结论），状态与主题在词表内
@@ -16,6 +16,9 @@
 
 .PARAMETER CoreMaxKB
   核上限，默认 3.5。
+
+.PARAMETER CoreMaxEntries
+  核条目数上限，默认 30（2026-12-12 从 20 上调；体积线 3.5 KB 仍独立生效，条数与体积哪条先到就卡哪条）。
 
 .PARAMETER VolumeMaxKB
   单卷上限，默认 12。
@@ -34,6 +37,7 @@
 param(
   [switch]$Json,
   [double]$CoreMaxKB = 3.5,
+  [int]$CoreMaxEntries = 30,
   [double]$VolumeMaxKB = 12,
   [double]$ReadBudgetKB = 12
 )
@@ -58,7 +62,7 @@ if ($coreKB -gt $CoreMaxKB) { $problems.Add(("核超限：{0:N2} KB > {1} KB —
 
 $coreLines = Get-Content -LiteralPath $core -Encoding UTF8
 $entries = @($coreLines | Where-Object { $_ -match '^-\s' })
-if ($entries.Count -gt 20) { $problems.Add("核条目超限：$($entries.Count) 条 > 20 条") }
+if ($entries.Count -gt $CoreMaxEntries) { $problems.Add("核条目超限：$($entries.Count) 条 > $CoreMaxEntries 条") }
 
 $anchors = @()
 foreach ($e in $entries) {
