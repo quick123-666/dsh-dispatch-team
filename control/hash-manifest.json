@@ -1,7 +1,7 @@
 {
   "$comment": "mustMatch 各件的期望哈希（S16）。改完任一件：在最新那处跑 .\\run.ps1 -UpdateHash 重登记 → sync → push。run.ps1 在每个副本都拿自己这 N 件的 SHA256 与这里比对，所以「几处一起改错」也拦得住。",
   "algorithm": "SHA256",
-  "generatedAt": "2026-12-11T20:58:45+08:00",
+  "generatedAt": "2026-12-11T21:43:04+08:00",
   "generatedFrom": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo",
   "files": {
     "run.ps1": "2BCA10E550692DA45E55A0F5424EAE4C054D8DD6BD7DE025CC59B371EA7B26DC",
@@ -15,6 +15,6 @@
     "dsh-plugin\\index.js": "AA0D9E6BC905158B7F0BAE55E996CA5811235B17B5D2299F98A75CD282E5E01E",
     "dsh-plugin\\verify-guard.mjs": "1FDF9AF7F0B9607835B7690098396079865895817671E9D7EF01BE7EE5069818",
     "dsh-plugin\\verify-rules-source.mjs": "B4F8524740427D85E8E22232D923238E9F8578619D50411BF0B15210BF781799",
-    "memory\\MEMORY.md": "0FD2D89614B365AEB31123A506D0AD4673B9C6D4BE8047214BCF4D8F390C85F0"
+    "memory\\MEMORY.md": "61E110F6AABFAC42806B4989DC06400AFFB1102C325873C427603632A2583F51"
   }
 }

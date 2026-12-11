@@ -64,7 +64,8 @@
     "memory\\archive\\2026-12\\01-护栏与规则.md",
     "memory\\archive\\2026-12\\02-崩溃与事故.md",
     "memory\\archive\\2026-12\\03-路由与闸门.md",
-    "memory\\archive\\2026-12\\04-仓库与副本.md"
+    "memory\\archive\\2026-12\\04-仓库与副本.md", 
+    "memory\\archive\\2026-12\\05-推送与脱敏.md"
   ],
   "neverTouch": [
     "control\\write-scope.json",

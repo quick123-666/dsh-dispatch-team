@@ -90,7 +90,7 @@ pwsh -NoProfile -File "$S\push.ps1" -Apply -Message "AGENTS：补方案闸"
 
 ## 六、已知失败模式
 
-- **github.com:443 间歇丢包**（api.github.com 同时 200）：`push.ps1` 先 6 次重试 + 远端 sha 核对；git 试满就**自动转 GitHub API 通道**（同一份脱敏副本，blob→tree→commit→强指 main），不用人手工拼脚本。只有两条通道都失败才留现场（副本在 `<PUSH_WORK_ROOT>\dsh-push-<target>-<时间戳>`）并 exit 3。代价：API 通道的远端 commit 与本地副本不同对象（内容一致、对象不同），一致性只能按内容验。空仓会自动铺一个占位提交再强指，占位提交成孤儿。
+- **github.com:443 间歇丢包**（api.github.com 同时 200）：`push.ps1` 先 6 次重试 + 远端 sha 核对；git 试满就**自动转 GitHub API 通道**（同一份脱敏副本，blob→tree→commit→强指 main），不用人手工拼脚本。只有两条通道都失败才留现场（副本在 `<PUSH_WORK_ROOT>\dsh-push-<target>-<时间戳>`）并 exit 3。代价：API 通道的远端 commit 与本地副本不是同一个对象，脚本改用 **tree 比对**收尾（远端 commit 的 tree 必须等于副本 `HEAD^{tree}`，不等就 exit 3、副本留现场），不再靠嘴说「内容一致」。空仓会自动铺一个占位提交再强指，占位提交成孤儿。
 - **正本仓 `git remote -v` 为空是设计**（2026-12-11 主动移除）：远端只有脱敏副本的历史，`git status` 的领先/落后和 `git push` 都失去意义。要恢复远端一条 `git remote add origin <url>` 即可，但恢复后**不要**直接 push——那等于把本机路径再挂回公开页。
 - **`git fetch` 可能整段失败**：远端状态改走 `gh api repos/.../commits/main`。
 - **Bash 不可用**：本机只能 `PowerShell` 工具跑 pwsh，别写 bash 语法。
