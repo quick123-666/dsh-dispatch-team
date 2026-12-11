@@ -75,6 +75,7 @@
 | 任何请求（含一句话的小改） | 本文件「先闸后做」的方案闸 | 方案已发出 + 人给过明确放行；两条缺一，只有读的权限 |
 | 任何任务动手前 | `pwsh memory\search-memory.ps1 -Query "<任务关键词>"` | **至少跑一次**：命中就照结论办（要原文加 `-Raw`）；无命中也要写出「查过记忆、无命中」才准动手 |
 | 上一行的机械兜底（2026-12-11 起已接线） | `dispatch.ps1` 的 `Get-MemoryDigest` | 派单必经检索：`new` 先跑 `search-memory.ps1 -Digest`，命中写进提示词包（`## 记忆提示`）与 `state.json.mem_hint`；检索不可用则 `exit 4`，连运行目录都不建。`run.ps1 -Task "…"` 体检时也打一次，落 `work\_memory-hint.md` |
+| 改了检索分词/打分/门槛，或给卷条目改了关键词 | `pwsh -NoProfile -File .\run.ps1 -Recall` | 30 条问法全过（exit 0）；失败先修关键词或打分，不许改表迁就结果 |
 | 任何任务动手前 | `control/routing.md` | 回执里写出命中的车道号 1–5（或写明兜底 `planner`） |
 | 判出车道之后 | `agents/<角色>.md` | 回执 `role` 与卡面一致；禁令、交付物、输出契约照卡面 |
 | 跨角色交接或收尾 | `control/how-we-work.md` | `done=true` 前三条判据齐全 |
@@ -108,6 +109,7 @@
 ```powershell
 pwsh -NoProfile -File .\run.ps1              # 体检（全部检查项齐全）+ 副本哈希 + 哈希清单 + 打印今日目标
 pwsh -NoProfile -File .\run.ps1 -UpdateHash  # mustMatch 改完，重登记 control\hash-manifest.json（在哪处改就在哪处跑）
+pwsh -NoProfile -File .\run.ps1 -Recall      # 记忆召回回归：跑 memory\questions.md 全表，改检索或改关键词后必跑
 .\dispatch.ps1 new "把 X 压成一张卡"          # 判车道，生成第 1 步 prompt 包
 .\dispatch.ps1 show                          # 现在该谁干、要写哪个回执文件
 .\dispatch.ps1 submit latest 01-planner.result.json   # 交回执，自动推进下一步
