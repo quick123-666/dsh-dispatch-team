@@ -71,13 +71,15 @@ $idx = Join-Path $memDir 'archive\INDEX.md'
 $arcRoot = Join-Path $memDir 'archive'
 if (-not (Test-Path -LiteralPath $core)) { [Console]::Error.WriteLine("缺核心记忆：$core"); exit 2 }
 
-# -Digest：一整句任务描述会被 AND 语义卡死（非要每个词都出现才算命中），
-# 所以只取前 8 个像词的关键词，并改成 OR。普通查询维持 AND。
+# 两种模式两种切词，别混：
+#   普通查询 —— 按空格切 + AND（人自己挑词，够用）
+#   -Digest  —— 不切词，改用「每条记忆自己的 关键词： 字段」当词典打分（见文件尾 -Digest 分支）。
+#               为什么不用 n-gram：中文整句按空格切只剩一个 term（2026-12-11 实测，
+#               「这一版评审没过要不要打回去重做」对核里那条「评审 <95 打回」判无命中）；
+#               n-gram 切出来又全是「下派」「改一」这种跨词碎块，按命中数打分会让长条目
+#               （字多、碎词多）压过真答案（同日实测：该命中的核条目被两条无关长块顶掉）。
+#               块头的「关键词」字段 47/47 条都有，是现成的人给词典，比猜词准。
 $terms = @($Query -split '\s+' | Where-Object { $_ })
-if ($Digest) {
-  $terms = @($terms | Where-Object { $_.Length -ge 2 -and $_ -match '[\p{L}\p{N}]' } | Select-Object -Unique -First 8)
-  if ($terms.Count -eq 0) { Write-Output '（查过：任务描述里没有可用关键词）'; exit 0 }
-}
 $sinceDate = $null
 if ($Since) { try { $sinceDate = [datetime]::ParseExact($Since, 'yyyy-MM-dd', $null) } catch { [Console]::Error.WriteLine("-Since 格式应为 yyyy-MM-dd：$Since"); exit 2 } }
 # 状态词表外一律拒：写错一个字就静默返回 0 条，等于把「查过没命中」变成假证据
@@ -88,16 +90,21 @@ if ($Status -and $Status -notin @('生效', '已被取代', '仅历史')) {
 
 function Test-Match {
   param([string]$Text)
-  if ($Digest) {
-    foreach ($t in $terms) { if ($Text -match [regex]::Escape($t)) { return $true } }
-    return $false
-  }
+  # -Digest 先全收，再由文件尾按「关键词」字段打分筛选：命中判定不靠词表猜，靠条目自报
+  if ($Digest) { return $true }
   foreach ($t in $terms) { if ($Text -notmatch [regex]::Escape($t)) { return $false } }
   return $true
 }
 
+# 关键词字段：`- 关键词：路由/唯一/角色卡` 或 `中文路径 / stdin / UTF-8`，两种写法都要吃得下
+function Get-Keywords([string]$blob) {
+  if ($blob -notmatch '(?m)^-\s关键词：(.+)$') { return @() }
+  return @(($Matches[1] -split '[\/、,，]') | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -ge 2 })
+}
+
 $hits = @()
 $topicByAnchor = @{}   # "03#e42" -> 记忆；核条目没有主题字段，靠它指向的卷条目判
+$kwByAnchor = @{}      # "03#e6" -> 关键词数组；核条目靠它借卷条目的词典来打分
 
 # ---- 第一跳：索引（只在没指定主题时给「去哪卷」的提示）----
 # 索引行既无日期/状态，也没有词表主题（它那列是卷名），一旦按 -Topic / -Since / -Status 收窄就必须排除它
@@ -125,6 +132,8 @@ if (-not $CoreOnly) {
 
       $volNo = ($v.Name -split '-')[0]
       if ($blob -match '主题：(\S+)') { $topicByAnchor["$volNo#$id"] = $Matches[1] }
+      $kw = @(Get-Keywords $blob)
+      if ($kw.Count -gt 0) { $kwByAnchor["$volNo#$id"] = $kw }
 
       if (-not (Test-Match -Text $blob)) { continue }
       if ($Topic -and $blob -notmatch "主题：$([regex]::Escape($Topic))(\s|｜|$)") { continue }
@@ -138,9 +147,10 @@ if (-not $CoreOnly) {
 
       $concl = if ($blob -match '\-\s结论：(.+)') { $Matches[1].Trim() } else { $title }
       $volNo = ($v.Name -split '-')[0]
+      $eTopic = if ($blob -match '主题：(\S+)') { $Matches[1] } else { '' }
       $hits += [pscustomobject]@{
         Layer = '卷'; Anchor = "$volNo#$id"; Where = "archive\$($v.Directory.Name)\$($v.Name)"
-        LineNo = $start + 1; Text = $(if ($title -eq $concl) { $title } else { "$title —— $concl" }); Block = ($block -join "`n").TrimEnd(); Superseded = ($blob -match '状态：已被取代')
+        LineNo = $start + 1; Text = $(if ($title -eq $concl) { $title } else { "$title —— $concl" }); Block = ($block -join "`n").TrimEnd(); Superseded = ($blob -match '状态：已被取代'); Keywords = $kw; Topic = $eTopic
       }
       $i = $end - 1
     }
@@ -161,26 +171,64 @@ foreach ($line in (Get-Content -LiteralPath $core -Encoding UTF8)) {
     # 判不出主题就剔除，不静默放行（否则 -Topic 在核这一层形同虚设）
     if (-not $anchor -or -not $topicByAnchor.ContainsKey($anchor) -or $topicByAnchor[$anchor] -ne $Topic) { continue }
   }
+  # 核条目自己没有 关键词 字段：借它指向的卷条目的词典，再把正文里 ≥4 字的连续中文段当补充词
+  $kw = @()
+  if ($anchor -and $kwByAnchor.ContainsKey($anchor)) { $kw += $kwByAnchor[$anchor] }
+  foreach ($seg in ($eBody -split '[^\p{IsCJKUnifiedIdeographs}A-Za-z0-9]+')) {
+    if ($seg.Length -ge 4) { $kw += $seg }
+  }
   $hits += [pscustomobject]@{
     Layer = '核'; Anchor = $(if ($anchor) { $anchor } else { '（无锚点）' }); Where = 'MEMORY.md'; LineNo = 0
-    Text = $eBody; Block = $line.Trim(); Superseded = ($eStatus -eq '已被取代')
+    Text = $eBody; Block = $line.Trim(); Superseded = ($eStatus -eq '已被取代'); Keywords = @($kw | Select-Object -Unique)
+    Topic = $(if ($anchor -and $topicByAnchor.ContainsKey($anchor)) { $topicByAnchor[$anchor] } else { '' })
   }
 }
 
 # ---- -Digest：给派单器的一行一条，恒 exit 0 ----
 if ($Digest) {
-  if ($hits.Count -eq 0) {
-    Write-Output "（查过记忆：无命中「$(($terms -join ' ') )」，按无先例处理）"
+  # 打分 = 命中关键词的长度之和（长词更具体，权重更高）。
+  # 门槛 3：一个 ≥3 字的词，或两个 2 字词，才算「这条跟任务有关」，滤掉只沾一个常用二字的。
+  # 索引行不参与（它没有条目，只是「去哪卷」的目录）。
+  # 两个通道打分：
+  #   ① 主题命中 +3 —— 主题来自固定词表（闸门/副本/记忆…），是「这条属于哪类任务」的粗分类，最稳；
+  #   ② 关键词命中 +词长 —— 长词更具体，加权更高；关键词普遍很短（「评审/95/blocker」），
+  #      所以门槛定 2：命中一个二字词就算相关，靠排序和 -Max 3 收口，不靠阈值硬卡。
+  # 索引行不参与（它没有条目，只是「去哪卷」的目录）。
+  $scored = @()
+  foreach ($h in $hits) {
+    if ($h.Layer -eq '索引') { continue }
+    $score = 0
+    $why = @()
+    if ($h.Topic -and $Query.IndexOf($h.Topic, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $score += 3; $why += "主题:$($h.Topic)" }
+    foreach ($k in @($h.Keywords)) {
+      if ($k -and $Query.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $score += $k.Length; $why += $k }
+    }
+    if ($score -lt 2) { continue }
+    $scored += [pscustomobject]@{ Hit = $h; Score = $score; Matched = (($why | Select-Object -Unique) -join '+') }
+  }
+  if ($scored.Count -eq 0) {
+    Write-Output "（查过记忆：无足够相关条目（任务句既没命中主题、也没命中条目关键词），按无先例处理）"
     exit 0
   }
-  $pick = @($hits |
-    Sort-Object @{ Expression = { if ($_.Superseded) { 1 } else { 0 } } }, @{ Expression = { if ($_.Layer -eq '核') { 0 } else { 1 } } } |
+  # 去重：核条目和它指向的卷条目是同一件事（核那条写着「→ 03#e6」），
+  # 同时出现等于白占一格。同锚点留核那条——那是常驻层口径，卷是全文。
+  $byAnchor = @{}
+  foreach ($s in ($scored | Sort-Object @{ Expression = { if ($_.Hit.Layer -eq '核') { 0 } else { 1 } } }, @{ Expression = { - $_.Score } })) {
+    $key = if ($s.Hit.Anchor -match '^\d{2}#e\d+$') { $s.Hit.Anchor } else { "x-$([guid]::NewGuid())" }
+    if (-not $byAnchor.ContainsKey($key)) { $byAnchor[$key] = $s }
+  }
+  $scored = @($byAnchor.Values)
+  $pick = @($scored |
+    Sort-Object @{ Expression = { if ($_.Hit.Superseded) { 1 } else { 0 } } }, @{ Expression = { - $_.Score } }, @{ Expression = { if ($_.Hit.Layer -eq '核') { 0 } else { 1 } } } |
     Select-Object -First $Max)
-  Write-Output "命中 $($hits.Count) 条，取前 $($pick.Count) 条（查过记忆，非空即是结论）"
-  foreach ($h in $pick) {
+  Write-Output "命中 $($scored.Count) 条，按相关度取前 $($pick.Count) 条"
+  foreach ($p in $pick) {
+    $h = $p.Hit
+    # 核条目自带「→ 03#e6」这种指向，不能让它冒充卷锚点：标成 核→03#e6，一眼看出这是常驻层结论
+    $tag = if ($h.Layer -eq '核') { if ($h.Anchor -match '^\d{2}#e\d+$') { "核→$($h.Anchor)" } else { '核' } } else { $h.Anchor }
     $line = ($h.Text -replace '\s+', ' ').Trim()
     if ($line.Length -gt 90) { $line = $line.Substring(0, 90) + '…' }
-    Write-Output "- [$($h.Anchor)] $line"
+    Write-Output "- [$tag] $line　（关键词：$($p.Matched)）"
   }
   exit 0
 }
