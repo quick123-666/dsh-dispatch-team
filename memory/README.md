@@ -123,7 +123,7 @@ pwsh memory\search-memory.ps1 -Query "05#e56" -Max 1     # 旧锚点仍可直取
 pwsh memory\lint-memory.ps1          # 红线 + 字段 + 唯一性 + 死链 + 本机路径 + 索引新鲜度
 ```
 
-红线（任一不过 exit 1，`run.ps1` 会连带报错）：核 ≤3.5 KB、核 ≤30 条、单卡 ≤4 KB、`_index` ≤1 KB、地图单页 ≤4 KB、索引+最重卡 ≤12 KB。
+红线（任一不过 exit 1，`run.ps1` 会连带报错）：核 ≤3.5 KB、核 ≤30 条、单卡 ≤4 KB、`_index` ≤1 KB、地图单页 ≤4 KB、索引+最重卡 ≤12 KB、**核里同一锚点最多一行**（两条指同一张卡 ＝ 该合并，多条结论挂双链）。
 
 ## 谁来搬
 

@@ -90,6 +90,19 @@ $null = T 'L2 核31条' 1 { pwsh -NoProfile -File $mLint }
 if ($global:lastOut -match '条目超限') { Note '命中「条目超限」' }
 Restore 'memory\home.md'
 
+# 核里同一锚点出现两次 → 该合并成一行（2026-12-12 全面测试抓到 e51 被两条核行指向）
+$cl = Get-Content -LiteralPath $homePath -Encoding UTF8
+$firstEntry = -1; $lastEntry = -1
+for ($k = 0; $k -lt $cl.Count; $k++) { if ($cl[$k] -match '^-\s') { if ($firstEntry -lt 0) { $firstEntry = $k }; $lastEntry = $k } }
+$out = @()
+$out += $cl[0..$lastEntry]
+$out += $cl[$firstEntry]
+if ($lastEntry + 1 -lt $cl.Count) { $out += $cl[($lastEntry + 1)..($cl.Count - 1)] }
+Set-Content -LiteralPath $homePath -Value $out -Encoding UTF8
+$null = T 'L2b 核同锚点重复' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match '同一锚点重复') { Note '点名到锚点' }
+Restore 'memory\home.md'
+
 # ---- lint：卡片 ----
 Add-Content -LiteralPath $firstCard.FullName -Value ('<!-- ' + ('填充' * 1400) + ' -->') -Encoding UTF8
 $null = T 'L3 单卡超4KB' 1 { pwsh -NoProfile -File $mLint }

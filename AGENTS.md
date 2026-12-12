@@ -141,7 +141,7 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 - **记忆是单点真源（2026-12-12）**：真源在 `<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo\memory`（声明在 `control/copies.json` 的 `memoryRoot`），其余三份副本的 `memory\` 是 junction 指向它。**在哪个副本写记忆都是写那一份**。`memory\` 整组不进 mustMatch、也不进同步面 —— 否则会被 S15 逼着四处哈希一致，等于把「四份各一份记忆」请回来。
 - 写卡口径、文件名规则、字段与段、主题词表、谁来搬：**只看 `memory/README.md`**（第二份真相必然漂移，这里不重复）。
 - 找记忆走 `pwsh memory\search-memory.ps1 -Query "…"`：先核、再索引、再卡，命中也只回 id + 结论一行；要原文才加 `-Raw`。**禁止整目录读。**
-- 体检走 `pwsh memory\lint-memory.ps1`，`run.ps1` 已接入（任一红线不过 exit 1）。
+- 体检走 `pwsh memory\lint-memory.ps1`，`run.ps1` 已接入（任一红线不过 exit 1）。**核里同一锚点最多一行**（两条指同一张卡＝该合并，多条结论挂双链；2026-12-12 全面测试抓到 `e51` 重复指向后加）
 - 本次目标、待办写 `memory/<角色>/` 或 `work/`：**核是结论层，不放待办**。
 
 ## 硬约束四层（能不能做）
@@ -159,6 +159,8 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 > 某条的口径后来被改了，在**原条目末尾**加一个 `〔已被 MM-DD 取代：…〕` 标记，指向取代它的那条，
 > 不去改旧文字——旧记录本身就是「当时是什么口径」的证据，抹掉就没法追溯了。
 > 判当前口径看**标记指向的新条目**，不看带标记的旧条目。
+
+- 2026-12-12 新记忆的全面测试 + 一条新红线：七组验完 —— ①结构面：61 张卡、旧锚点 alias 覆盖 100%、索引重生成哈希不变（幂等）、307 条双链真死链 0、61 条日期链；②四个门全绿（`lint-memory` exit 0 核 22 条 2.61 KB / 卡 61 张最重 3.59 KB / 索引 0.42 KB + 最重 3.59 KB = 4.02 KB、`build-memory-index -Check` 一致、`test-recall` 28 pass / 0 fail / 2 skip、`test-memory` **33/33**）；③检索矩阵 15 例全过（含 `-Topic`/`-Since`/`-Status`/`-Max`/`-CoreOnly`/`-Raw`/`e56` 直取，2 例先判 FAIL 实为用例期望写错：`-Topic 闸门 + 快照` 合法命中 `e26`，`-CoreOnly` 输出不带 `[eN]`）；④junction 同一性实证：桌面副本写探针 → 真源立刻可见、真源删除 → 桌面同时消失；⑤派单 e2e（`%TEMP%` 镜像）：`new` exit 0 且提示词包注入 `## 记忆提示`、`submit` 四种 memory 写法分得清（`e61` 推进 / `05#e56` 旧写法推进 / `e9999` 与自由文本 exit 2）；⑥性能：单次检索约 1.1 s，几乎全是 `pwsh` 冷启动，索引与匹配本身可忽略；⑦发现一个真缺陷并修掉：核里 23 条只有 22 个唯一锚点，`e51` 被「mustMatch 11 件…」与「记忆单点真源…」两行同时指向，前者内容其实在 `e38`（哈希清单卡已写明 12→11 的组成变化）。修法不是改指一个了事 —— 核里本来已有一条 e38 行讲 mustMatch，第二行是重复结论，两行合并成一行（核 23 → 22 条 / 2.61 KB）。同时补一条硬检查防复发：**核里同一锚点最多一行**（`lint-memory.ps1` 新增，`tools\test-memory.ps1` 加负例 `L2b 核同锚点重复` 32→33 例），`memory\README.md` 红线行与本节同步。教训：`卡 ≤4KB`、`alias 唯一` 这类「文件级」红线早就有，但「同一张卡在核里出现几次」没人查，靠人工看 23 行才发现 —— 能机械判的东西别留给眼睛。
 
 - 2026-12-12 记忆升级成库内 LLM Wiki 形态（一卡一条）：`memory\archive\` 卷退役，改为 `memory\cards\<年>-<月>\<语义短标题>.md` 一张卡一件事 —— frontmatter 13 字段（`type/status/created/updated/title/project/project_key/topic/card_id/tags/aliases/keywords/origin`）+ 五段（`一句话/要点/判据/行为锚点/关联`），关联段全是 `[[wikilink]]`，Obsidian 里点得开。**文件名走语义名（C 方案）**，`eN` 降级为 `card_id` 与 alias，旧锚点 `NN#eN` 也进 alias，所以老回执不会突然失效。核 `MEMORY.md` → `home.md`，29 条锚点统一写 `eN`。新增 `tools\migrate-memory-to-wiki.ps1`（迁移器，带 slug 清洗与重名追加）与 `tools\build-memory-index.ps1`（生成 `_index.md` + 6 页 MOC，`-Check` 供 lint 查新鲜度）。`lint-memory.ps1` 整份重写：核 3.5 KB/30 条/70 字 + 单卡 ≤4 KB + `_index` ≤1 KB + 地图单页 ≤4 KB + 索引+最重卡 ≤12 KB、13 字段、必填段非空、`card_id`/文件名/alias 三者唯一、`superseded` 必须带可解析的 `superseded_by`、`[[链接]]` 不得死链、卡内禁本机路径形状。`search-memory.ps1` 整份重写（保留全部开关，新增 `e56`/`05#e56` 直取单卡）。`dispatch.ps1` 的 memory 锚点校验从「去 `memory\archive` 找卷里的 `### eN`」改成「去 `memory\cards` 找 `card_id: eN`」，两种写法都认。`tools\test-memory.ps1` 按卡片世界重写为 32 例（去掉了卷缺字段那类，新增单卡超体积/缺字段/缺段/alias 重复/本机路径/superseded 缺指向/死链/索引过期）。踩坑三条：① 迁移器首版 slug 没清洗 `<`，写盘直接报「文件名语法不正确」，写了半批才炸；② lint 的段非空判断写 `\s*\S`，空段后面紧跟 `## 标题` 时会被那个 `#` 满足，负例 L5 才抓到，改成截到下一个 `## ` 再判空；③ `[IO.File]` 与 `Set-Content` 混用会把 CRLF/LF 记混，用 `$env:TEMP` 长度切 `FullName` 取相对路径也不行（TEMP 可能是 8.3 短路径）。验收：`lint-memory.ps1` exit 0（核 29 条 3.04 KB / 卡 59 张最重 3.59 KB / 索引 0.42 KB / 地图 6 页）、`test-recall.ps1` 28 pass（2 skip）、`test-memory.ps1` 32/32。
 

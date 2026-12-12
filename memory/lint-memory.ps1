@@ -151,6 +151,10 @@ foreach ($id in $anchorIds) {
   if (-not ($cards | Where-Object { $_.Id -eq $id })) { $problems.Add("核锚点指向不存在的卡：$id") }
 }
 
+# 核里同一锚点只能出现一次：两行指同一张卡说明该合并成一行（2026-12-12 全面测试抓到 e51 重复指向）
+$dupAnchors = @($anchorIds | Group-Object | Where-Object { $_.Count -gt 1 })
+foreach ($d in $dupAnchors) { $problems.Add("核里同一锚点重复：$($d.Name) 出现 $($d.Count) 次 —— 合并成一行，多条结论挂双链") }
+
 # superseded_by 目标必须存在
 foreach ($c in ($cards | Where-Object { $_.Status -eq 'superseded' })) {
   if ($c.SupersededBy -match '^\[\[(.+?)(\|.*)?\]\]$') {
