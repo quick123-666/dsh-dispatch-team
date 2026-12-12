@@ -60,6 +60,8 @@ try {
     $rec = [ordered]@{
         ts           = (Get-Date -Format o);
         trigger      = $Trigger;
+        conv_id      = [string]$env:MCP_VM_CONVERSATION_ID;
+        host         = 'doubao-desktop';
         tool_calls   = $calls;
         memory_age_m = $memAge;
         vol_newest   = $volNewest;

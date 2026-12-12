@@ -14,8 +14,9 @@
 
 - 判定逻辑在 `control/guard/*.ps1`（中立位置，不绑宿主），但**仓库不自带运行时，宿主没接线时它们不执行**。
 - 未接线 ⇒ 越界写、删文件、读密钥**都没有拦截**。实测 2026-12-10 22:48：DSH 里几十次工具调用，`logs/tool-log.jsonl` 行数 delta = 0。
-- **前三层已装，待重启生效（2026-12-12）**：路线 B 插件 `dsh-dispatch-team-guard` 已装进 `~\.dsh\plugins\` 并登记 profile（junction 绕开 pnpm，不动 lockfile），`tools/pre-execute` 调用正本仓 `control/guard/pre-tool-use.ps1`，`audit: true` 每次调用记 `logs\tool-log.jsonl`。**当前宿主进程仍是旧状态，重启 DSH 后才真拦**；装/撤：`dsh-plugin\install.ps1 -Apply|-Uninstall`。
-- **收尾钩子已接线（2026-12-12）**：control/guard/stop.ps1 由当前用户 profile 在 pwsh 退出时触发（~\Documents\PowerShell\profile.ps1，进程内调用），每次收尾往 logs\sessions.jsonl 落一行（trigger / 工具调用数 / 记忆年龄 / 最新卷时间），5 分钟内去重。这是本仓唯一真在自动跑的一面；pre-tool-use 那三层已装插件、待重启生效。
+- **前三层只在 DSH 上装了（2026-12-12）**：路线 B 插件 `dsh-dispatch-team-guard` 装进 `~\.dsh\plugins\` 并登记 profile（junction 绕开 pnpm），`tools/pre-execute` 调正本仓的 `pre-tool-use.ps1`，`audit: true` 记 `logs\tool-log.jsonl`。**它只对 DeepSeek Harness 生效**：豆包桌面会话（进程链里有 `<APP>.exe`）的每条命令是宿主生成的 `pwsh -NoProfile` 一次性包装，profile 与插件都够不着，**那边四层护栏一层都没有**。判宿主看进程链，别看目录。装/撤：`dsh-plugin\install.ps1 -Apply|-Uninstall`；重启 DSH 才加载。
+- **收尾钩子已接线（2026-12-12）**：control/guard/stop.ps1 由当前用户 profile 在 pwsh 退出时触发（~\Documents\PowerShell\profile.ps1，进程内调用），每次收尾往 logs\sessions.jsonl 落一行（trigger / 工具调用数 / 记忆年龄 / 最新卷时间），5 分钟内去重。**但豆包桌面会话里它同样不触发**（那边的 pwsh 一律 `-NoProfile`）。DSH 里 pre-tool-use 那三层待重启生效。
+- **至少留痕（2026-12-12）**：豆包桌面没有会话结束事件可用，能机械保证的只有「跑过 `run.ps1` 就留一行」——每次体检往 `logs\sessions.jsonl` 追加一行 `trigger=run.ps1`，带 `conv_id`（取 `MCP_VM_CONVERSATION_ID`）与 `host`；同一 conv 120 秒内重复只记一行（`-TraceIntervalSeconds 0` 可关掉去重），防 `sync` 连跑四副本刷屏。`stop.ps1` 的记录同样带 `conv_id`/`host`。
 - DSH 侧当前真正生效的还有本文件（宿主自动注入）。两种接法见 `docs/DSH护栏接法.md`：A 官方桥接器 `@deepseek-ai/dsh-hooks-claude-code` 读 `control/guard/hooks.json`；B 本仓 `dsh-plugin/`。**装不装由人定**。
 
 ## 先闸后做（闸不开，不动手）
@@ -111,6 +112,7 @@
 ```powershell
 pwsh -NoProfile -File .\run.ps1              # 体检（全部检查项齐全）+ 副本哈希 + 哈希清单 + 打印今日目标
 pwsh -NoProfile -File .\run.ps1 -UpdateHash  # mustMatch 改完，重登记 control\hash-manifest.json（在哪处改就在哪处跑）
+pwsh -NoProfile -File .\run.ps1 -TraceIntervalSeconds 0   # 取消留痕去重（默认同一会话 120 秒只记一行）
 pwsh -NoProfile -File .\run.ps1 -Recall      # 记忆召回回归：跑 memory\questions.md 全表，改检索或改关键词后必跑
 pwsh -NoProfile -File .\control\guard\stop.ps1   # 收尾留痕（平时由 profile 自动触发，这里是手动复核）
 pwsh -NoProfile -File .\dsh-plugin\install.ps1 -WhatIf   # 看护栏插件要改什么（-Apply 真装 / -Uninstall 撤回）
@@ -149,6 +151,12 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 
 ## 变更记录
 
+> **读法**：本节按时间倒序，最新在上。每条是那一天的**事实记录**，原文一律不改写。
+> 某条的口径后来被改了，在**原条目末尾**加一个 `〔已被 MM-DD 取代：…〕` 标记，指向取代它的那条，
+> 不去改旧文字——旧记录本身就是「当时是什么口径」的证据，抹掉就没法追溯了。
+> 判当前口径看**标记指向的新条目**，不看带标记的旧条目。
+
+- 2026-12-12 至少留痕（run.ps1 记账）+ 宿主口径改准：豆包桌面（`<APP>.exe` 在进程链上）的工具 shell 是宿主生成的 `pwsh -NoProfile` 一次性包装，profile 的 `PowerShell.Exiting` 钩子永不触发、也没有可注册的会话结束事件，所以「每次会话都记」在这边机械做不到。退到能保证的最强口径：`run.ps1` 每次跑就往 `logs\sessions.jsonl` 追加一行（`trigger=run.ps1`、`conv_id` 取 `MCP_VM_CONVERSATION_ID`、`host=doubao-desktop`、`memory_age_m`、`vol_newest`），同一 conv 120 秒内重复只记一行（`-TraceIntervalSeconds 0` 关掉），防 `sync` 连跑四副本各写一行刷屏；`stop.ps1` 的记录也补了 `conv_id`/`host`。同时把「前三层已装待重启」改准为**只对 DSH 生效**——之前那句会让豆包桌面会话误以为有护栏，本轮就是被这个误判带偏过。实测：`run.ps1 -TraceIntervalSeconds 0` 落 `{"trigger":"run.ps1","conv_id":"…","host":"doubao-desktop",...}`；改前 exit 1（S15 副本不一致），是预期。
 - 2026-12-12 前三层接线（路线 B 插件已装）：`control/guard/pre-tool-use.ps1` 之前只离线验过、没人调。本轮把 `dsh-plugin/` 打磨成可装形态并真装进桌面 profile：插件名去掉 `@local` 作用域（cordis 按 `insert.name` 走 node_modules 解析，作用域名与目录名对不上会解析失败），`cordis.patch.yml` 改指向正本仓脚本，新增 `audit`（每次调用直接写 `logs\tool-log.jsonl`，不再依赖 `post-tool-use.ps1` 的 `$input | Out-String`——那写法在 stdin 不关时会挂死）与 `skipReadOnly`（只读工具不跑 pwsh，省 0.3–0.8 s）。安装走 `dsh-plugin/install.ps1`：复制到 `~\.dsh\plugins\`、登记 `dependencies` + `dsh.profile.bundles`、建 junction 指向插件目录（**不跑 pnpm**，不动 lockfile），改前自动备份 profile `package.json`，`-Uninstall` 撤回。同时把四副本路径补进 `control\write-scope.json` 的 `allowAbsolute`——否则护栏以正本仓为根，往桌面/模板/会话副本同步会被判 `[R9-outside]`。验证：`node dsh-plugin/verify-guard.mjs` 21 例 FAIL 0（含 R1/R3/R5/R8/R9 与 C1/C2/C3/C5/C7、中文路径、R8 豁免、自指放行）；假 ctx 跑 `apply` → 根外写 deny、根内写 allow、`rm -rf` deny、只读 allow；装后 `import` 已装模块 exit 0。**生效需重启 DSH**：插件在宿主启动时加载，当前进程仍是旧状态，`logs\tool-log.jsonl` 尚未长出。
 - 2026-12-12 收尾钩子真接线（stop.ps1）：此前 `stop.ps1` 会写 `logs\sessions.jsonl`，但没有任何 host 事件叫它，实测该文件长期不存在——等于「收尾提醒」整件事没发生。现按「进程退出」接入当前用户 profile（`~\Documents\PowerShell\profile.ps1`，`Register-EngineEvent PowerShell.Exiting`，进程内调用不再起子进程），并改脚本：`-Quiet / -Force / -MinIntervalSeconds`（默认 300 秒去重，防一次会话里几十个子进程退出各写一行）、`exit` 改 `return`（不掐宿主、不动 `$LASTEXITCODE`）、记录加 `trigger` 与 `vol_newest`。实测：带 profile 退出 → 落一行 `trigger=pwsh-exit`；紧接着再退 → 去重不写；`-NoProfile` → 不触发；`exit 4` 穿透后外层仍收到 4。踩坑两条：① 原版读 `$input | Out-String` 在 stdin 不关的父进程下会挂死，已彻底不读 payload；② 改 `[ordered]` 块时漏逗号会让整段收尾静默失效（被 try/catch 吞掉，只表现为「不落盘」），所以这段必须有端到端实测。`stop.ps1` 同时进维护技能 `docs` 清单，四副本已同步。DSH 侧另有 `dsh-ledger-hooks` 引擎（`~\.dsh\storages\hooks.json`）但只记事件不执行命令，故未走那条路。
 - 2026-12-12 核单条长度口径统一为 70 字：文档写 `单条 ≤ 60 字`、`lint-memory.ps1` 实判 70，两处对不上。按「以脚本为准」改文档——`lint-memory.ps1` 头注释、`memory\README.md` 表与「写核」条、`memory\MEMORY.md` 文件头、本文件记忆布局表统一为 `单条 ≤ 70 字（含 `- 日期 [状态] 结论 → 卷#eN` 整行）`。60 字这个数从没被任何判据执行过，属于纸面口径。历史行（2026-12-11 那条变更记录、03 卷 e42 原文）保留原字，不改写。
@@ -156,10 +164,10 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 - 2026-12-12 召回回归表 + `-Recall`：`memory\questions.md` 落 30 条问法（20 条对核条目、7 条对非核高价值条目、2 条待定、1 条必须查空的反例），`memory\test-recall.ps1` 逐条跑 `-Digest` 判锚点出不出现，入口是 `run.ps1 -Recall`。写表当天就逼出 3 条漏检：e43/e45 的关键词只写了参数名与概括词、e1 的问法被 e18 抢答——补口语词后 30/30（2 条 skip）。教训：关键词按「别人会怎么问」写，按「我怎么概括」写等于没写。另外 `run.ps1` 里的局部变量 `$recall` 与开关 `-Recall` 同名（PowerShell 大小写不敏感），会把开关覆盖成字符串并报类型错，已改 `$recallScript`。
 - 2026-12-11 记忆检索挂进执行路径（M2）：核瘦身成 0.4 KB / 2 条指针后，「动手前必须查记忆」只是一句纸面规则——护栏没接线，不查没有任何后果，当天就漏了几次。现在改成机械强制：`memory\search-memory.ps1` 新增 `-Digest`（OR 语义、一行一条、恒 exit 0，专供一整句任务描述）；`dispatch.ps1 new` 先检索再判车道，命中注入提示词包 `## 记忆提示` 并存 `state.json.mem_hint`，检索不可用 `exit 4` 且不建运行目录；`run.ps1` 体检多一项「记忆检索可用」，给 `-Task` 就当场打命中结论并落 `work\_memory-hint.md`。验收：`new` 带记忆段 exit 0；临时改名检索脚本后 `new` exit 4 且运行目录数不变；`run.ps1` 全绿 30 项。
 
-- 2026-12-11 核瘦身 + 公开仓禁令上台：核从 19 条砍到只剩「本文件 / `RULES.md` / 角色卡里没有」的少数几条——原来那 17 条与本文件逐条同义，等于把规则抄了第二份，`mustMatch 11 件` 这种过时计数就是漂移证据。同时把「推 GitHub 只推脱敏副本、正本不挂远端」写进禁止段（此前只在我脑子里和技能文档里），核里就不必再占位。
+- 2026-12-11 核瘦身 + 公开仓禁令上台：核从 19 条砍到只剩「本文件 / `RULES.md` / 角色卡里没有」的少数几条——原来那 17 条与本文件逐条同义，等于把规则抄了第二份，`mustMatch 11 件` 这种过时计数就是漂移证据。同时把「推 GitHub 只推脱敏副本、正本不挂远端」写进禁止段（此前只在我脑子里和技能文档里），核里就不必再占位。**〔已被 12-12 取代：mustMatch 11 件 → 12 件——见下条 12-11 哈希清单；本行原文保留不改〕**
 
 - 2026-12-11 记忆检索上硬门 + 常驻硬禁：在「何时读什么」加一行——任何任务动手前必须先跑 `search-memory.ps1 -Query "<任务关键词>"`，命中照办、无命中也要写明「查过记忆、无命中」；另新增「常驻硬禁」五条（护栏可能未接线 / 建仓须问人 / mustMatch 改完的 Hash→sync→push 顺序 / `pwsh -File` 传参与 `Mandatory` 挂起 / `Set-Content` 拼接与 UTF-8），因为它们最贵又最易被表面任务盖住，不依赖检索命中。起因：核不随宿主注入，「忘了会出事」的结论只有被想起才生效。
-- 2026-12-11 记忆改三层：核（≤3.5 KB / ≤20 条 / 单条 ≤60 字）＋ 归档分卷（单卷 ≤12 KB）＋ 索引（≤1 KB，索引+最重卷 ≤12 KB），旧的一条条长记忆按主题拆进四卷、原文逐字保留（40 条 0 丢失）；新增 `memory/README.md`（口径唯一真相）、`memory/lint-memory.ps1`（四条红线 + 块头字段 + 锚点可解析）、`memory/search-memory.ps1`（先核→索引→卷，只回锚点+结论）；`memory/MEMORY.md` 从 neverTouch 提升进 mustMatch（mustMatch 11→12），卷与索引走 docs 同步类；`run.ps1` 接入记忆体检。阈值借 `kb-project-spec-tables` 的 3.5 / 12 / 12 KB，不自造数。
+- 2026-12-11 记忆改三层：核（≤3.5 KB / ≤20 条 / 单条 ≤60 字）＋ 归档分卷（单卷 ≤12 KB）＋ 索引（≤1 KB，索引+最重卷 ≤12 KB），旧的一条条长记忆按主题拆进四卷、原文逐字保留（40 条 0 丢失）；新增 `memory/README.md`（口径唯一真相）、`memory/lint-memory.ps1`（四条红线 + 块头字段 + 锚点可解析）、`memory/search-memory.ps1`（先核→索引→卷，只回锚点+结论）；`memory/MEMORY.md` 从 neverTouch 提升进 mustMatch（mustMatch 11→12），卷与索引走 docs 同步类；`run.ps1` 接入记忆体检。阈值借 `kb-project-spec-tables` 的 3.5 / 12 / 12 KB，不自造数。**〔已被 12-12 取代：条数线 20 → 30、单条 60 字 → 70 字——见上两条 12-12 变更记录；本行原文保留不改〕**
 - 2026-12-11 建仓须放行：新增禁止项「未经同意不得新建仓库，只能向已有仓添加」。起因是 2026-12-11 把「推一下 GitHub」理解成「给 skill 建个仓」，多出 `quick123-666/kb-project-spec-tables`，随后被要求撤销——需求是「往已有仓里加」，不是「开新仓」。
 - 2026-12-11 维护技能收进仓库：`dsh-dispatch-maintain` 的正本从飘在外面的 `user_skills\` 移到 `repo\tools\dsh-dispatch-maintain\`（随仓走、可追溯），`user_skills\` 那份降级为「可加载副本」；新增 `repo\tools\sync-maintain-skill.ps1` 单向同步（repo → user_skills，排除 `*.bak*`，副本更新则拒覆盖、需 `-Force` 并留 `.bak-`）。`tools\` 不进 mustMatch、不进四副本同步——它是仓库里的东西，不是运行现场。
 
@@ -172,4 +180,4 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 - 2026-12-10 改名 `agent-team` → `dsh-dispatch-team`；移除 `.claude/` 侧资产，护栏四个脚本迁到 `control/guard/`。
 - 2026-12-10 建目录，单脑五帽形态落地。
 
-> 更早的架构说明、目录导览、实测记录、三处副本哈希口径见 `docs/AGENTS-历史与状态.md`。
+> 更早的架构说明、目录导览、实测记录、**四处**副本哈希口径见 `docs/AGENTS-历史与状态.md`（原写「三处」，12-11 哈希清单那轮扩到四处：加入会话根层）。

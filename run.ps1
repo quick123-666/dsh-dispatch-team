@@ -2,6 +2,7 @@
 # 用法：pwsh -NoProfile -File .\run.ps1 [-Quiet] [-Task "这次要做什么"]
 #       pwsh -NoProfile -File .\run.ps1 -UpdateHash   # mustMatch 改完，重登记 control\hash-manifest.json
 #       pwsh -NoProfile -File .\run.ps1 -Recall   # 记忆召回回归：跑 memory\questions.md 全表(30 条)
+# 2026-12-12 起每次跑都留痕：往 logs\sessions.jsonl 落一行（含 conv_id / host），同一会话 2 分钟内重复只记一行
 # 2026-12-11 起体检多一项：记忆检索必须可用，且给了 -Task 就当场把命中结论打出来
 #   （核瘦身成指针后，结论都在卷里；不在这里拦一道，「忘了查」就没人兜）
 param(
@@ -9,6 +10,8 @@ param(
     [switch]$UpdateHash,
     [string]$Task = '',
     [switch]$Recall,
+    # 留痕去重窗口（秒）：同一 conv_id 内重复跑只记一行，防 sync 连跑四副本刷屏；0 = 每跑必记
+    [int]$TraceIntervalSeconds = 120,
     # 兜住多余/未知参数：参数绑定阶段不能用来判断合法性（S12），先收下再自己判
     [Parameter(ValueFromRemainingArguments = $true)]$Rest
 )
@@ -21,6 +24,49 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
+# ---------- 至少留痕：每跑一次落一行 ----------
+# 为什么在这里：豆包桌面的工具 shell 是 pwsh -NoProfile 一次性进程，profile 的 Exiting 钩子永不触发，
+# 宿主也没有可注册的会话结束事件。能机械保证的只有「跑过 run.ps1 就留一行」。
+function Write-RunTrace {
+    param([string]$Note = 'run.ps1')
+    try {
+        $logDir = Join-Path $root 'logs'
+        if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+        $log = Join-Path $logDir 'sessions.jsonl'
+        $conv = [string]$env:MCP_VM_CONVERSATION_ID
+        if ($TraceIntervalSeconds -gt 0 -and (Test-Path $log)) {
+            $last = Get-Content $log -Tail 1 -ErrorAction SilentlyContinue
+            if ($last) {
+                try {
+                    $o = $last | ConvertFrom-Json
+                    $sameConv = ([string]$o.conv_id) -eq $conv
+                    $gap = ((Get-Date) - [datetime]$o.ts).TotalSeconds
+                    if ($sameConv -and $gap -lt $TraceIntervalSeconds) { return }
+                } catch { }
+            }
+        }
+        $memFile = Join-Path $root 'memory\MEMORY.md'
+        $memAge = -1
+        if (Test-Path $memFile) { $memAge = [int]((Get-Date) - (Get-Item $memFile).LastWriteTime).TotalMinutes }
+        $newest = ''
+        $arch = Join-Path $root 'memory\archive'
+        if (Test-Path $arch) {
+            $f = Get-ChildItem $arch -Recurse -File -Filter *.md | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($f) { $newest = $f.LastWriteTime.ToString('yyyy-MM-dd HH:mm') }
+        }
+        $rec = [ordered]@{
+            ts           = (Get-Date -Format o);
+            trigger      = 'run.ps1';
+            conv_id      = $conv;
+            host         = 'doubao-desktop';
+            memory_age_m = $memAge;
+            vol_newest   = $newest;
+            note         = $Note
+        }
+        Add-Content -LiteralPath $log -Value ($rec | ConvertTo-Json -Compress) -Encoding UTF8
+    } catch { }
+}
+Write-RunTrace -Note 'run.ps1'
 $required = @(
     'dispatch.ps1',
     'control\routing.md',
