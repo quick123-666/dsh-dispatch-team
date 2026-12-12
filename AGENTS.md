@@ -44,13 +44,13 @@
 真源 `work\gate\current.json`，由 `tools\gate.ps1 begin / release` 生成下面这块。开闸五项必须齐全（任务 / 变更面 / 验收 / 回退 / 放行原话），**放行原话必须是人说的原句，不能自己编**；没有它能开不了闸。`run.ps1` 的 M4 校验块与真源一致，M5 拦「改了 mustMatch 却没有 open 闸」——这两条让「先闸后做」不再只靠自觉。
 
 <!-- BEGIN gate (generated from work\gate\current.json; do not edit) -->
-- 状态：released（2026-12-12 20:02 开闸）
-- 任务：e69 词典补口语变体 + 回归表加一条
-- 变更面：memory\cards\2026-12（e69 keywords）;memory\questions.md（+1 用例 34）
-- 验收：口语题「关键词写得太泛 一张卡老抢答」top1 命中 e69；test-recall -Max 1 32 pass 0 fail；lint exit 0；run.ps1 exit 0
-- 回退：把 <KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\_snapshots\kw-e69-20261212-200219 的两件覆盖回去，重跑 lint
-- 放行：「1 3」
-- 收尾：2026-12-12 20:06，验收 exit=0
+- 状态：released（2026-12-12 20:21 开闸）
+- 任务：记录收尾：补齐五帽产物与验收两栏
+- 变更面：work\workflow\current.json;AGENTS.md（hats 注入块）
+- 验收：hats show 产物/验收非空；hats check exit 0；run.ps1 exit 0
+- 回退：把 <KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\_snapshots\record-close-20261212-202124 的 workflow-current.json / gate-current.json / AGENTS.md 覆盖回去，跑 hats sync
+- 放行：「收尾」
+- 收尾：2026-12-12 20:21，验收 exit=0
 <!-- END gate -->
 
 ## 当前任务：五帽阶段（自动注入）
@@ -58,10 +58,10 @@
 真源 `work\workflow\current.json`，由 `tools\hats.ps1` 写。阶段只能顺走：`plan → build → review → close`；review 打回回 build，回环上限 3。**进 build 必须先开闸；close 必须有 reviewer pass，且 pass 带「命令 + 退出码 0 + 能打开的路径」**。`run.ps1` 的 H1–H5 查这张记录：注入块不同步、跳步、没 pass 就收口、回环超限，全部报红。角色卡告诉你「这顶帽该干什么」，这块告诉你「你现在戴的是哪顶、下一步卡在哪」。
 
 <!-- BEGIN hats (generated from work\workflow\current.json; do not edit) -->
-- 阶段：close · 帽子：router · 车道：planner · 回环：0/3
-- 任务：e69 词典补口语变体 + 回归表加一条
-- 产物：（待落）
-- 验收：（待定）
+- 阶段：close · 帽子：router · 车道：builder · 回环：0/3
+- 任务：记录收尾：补齐五帽产物与验收两栏
+- 产物：memory\cards\2026-12（69 卡）;memory\questions.md（34 条）
+- 验收：.\memory\test-recall.ps1 -Max 1 exit 0
 - 评审：pass（.\memory\test-recall.ps1 -Max 1 exit=0）
 - 下一步：已收口：dispatch submit 回执 → gate release → 提交
 <!-- END hats -->
