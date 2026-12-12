@@ -48,9 +48,16 @@
   "evidence_paths": ["可打开的文件路径或 URL"],
   "need_from": "需要谁给什么（没有填空字符串）",
   "next": "建议的下一步车道（可空）",
-  "done": false
+  "done": false,
+  "memory": "05#e56",
+  "gates": { "plan": true, "entry": true, "work": true, "release": true }
 }
 ```
+
+`memory` 与 `gates` 和上面六字段一样是必填，缺了就 `exit 2`。
+
+- `memory` 两种写法：`卷#条目`（如 `05#e56`，真写了记忆，`submit` 会去 `memory\archive` 核这个锚点真实存在，编造的被打回）；`无需：理由`（判过、判定不必写，理由 ≥6 字）。**`release=true` 或 `done=true` 只认锚点**——没写记忆不给放行（2026-12-12 加：此前记忆的写入口只靠自觉，绕开派单直接跑脚本的活儿一条都没落）。
+- `gates` 四布尔：`plan` 方案闸 / `entry` 接手闸 / `work` 动工闸 / `release` 放行闸；闸没开就交 `ok`，`dispatch.ps1 submit` 以退出码 2 打回。
 
 router 只读 `status` / `need_from` / `done` 做判断，不解析自由文本。
 

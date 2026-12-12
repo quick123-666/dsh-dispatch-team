@@ -135,10 +135,11 @@ $prevText
 ## 交付
 把回执写成 JSON（路径里的反斜杠在 Windows 上照抄即可）：$runDir/$file
 $fence`json
-{"status":"ok","output":"闸 方案✔ 接手✔ 动工✔ 放行✔","evidence_paths":[],"need_from":"","next":"","done":false,"gates":{"plan":true,"entry":true,"work":true,"release":true}}
+{"status":"ok","output":"闸 方案✔ 接手✔ 动工✔ 放行✔","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"05#e56","gates":{"plan":true,"entry":true,"work":true,"release":true}}
 $fence
 - status 只能是 ok / need_input / blocked / fail
 - reviewer 额外带 "verdict":"pass|fail" 与 "score":0-100
+- memory 必填（2026-12-12）：真写了记忆就给锚点 `卷#条目`（如 "05#e56"，submit 会去 memory\archive 核这个锚点真实存在，编造的会被打回）；判定这次不必写就写 "无需：理由"（理由 ≥6 字），但那只能配 release=false——**release=true 或 done=true 只认真锚点**
 - gates 四布尔必填：plan（方案闸，人放行过方案才 true）/ entry（接手闸）/ work（动工闸）/ release（放行闸）
 - plan 是所有人的前置：方案没放行，任何角色都不许交 status=ok
 - status=ok 时本角色该开的闸必须 true：planner/researcher/router 要 plan+entry，builder 要 plan+entry+work，reviewer 判 pass 要四个全 true
@@ -296,11 +297,33 @@ switch ($Command) {
                 if ($g.$k -ne $true) { Fail 2 "闸没开：$k（角色 $($s.current.role) 交 status=ok）——闸不开不动手，见 AGENTS.md" }
             }
         }
+        # 记忆回写闸（2026-12-12）：回执必须交代记忆，没写不许开 release
+        # 两种合法写法：'NN#eN'（真写了，锚点须真实存在）/ '无需：理由'（判过、判定不必写，理由 ≥6 字）
+        # 为什么要这条：记忆的写入口原先只靠自觉——走派单的会写，绕开派单直接跑脚本的一条不写，
+        # 2026-12-12 当天就是这样：改名查仓、补推远端、设环境变量，全都没落记忆。
+        if (-not ($r.PSObject.Properties.Name -contains 'memory')) { Fail 2 '回执缺 memory 字段（写 "NN#eN" 或 "无需：理由"）——见 AGENTS.md「回执契约」' }
+        $mem = if ($null -eq $r.memory) { '' } else { ([string]$r.memory).Trim() }
+        if (-not $mem) { Fail 2 'memory 不能为空：写了给锚点（如 05#e56）；判定不必写就写「无需：理由」' }
+        $mA = [regex]::Match($mem, '^(\d{2})#e(\d+)$')
+        $isAnchor = $mA.Success
+        $isSkip = [regex]::IsMatch($mem, '^无需[:：](.{6,})$')
+        if (-not $isAnchor -and -not $isSkip) { Fail 2 "memory 只认两种写法：'NN#eN' 或 '无需：理由（≥6 字）'（收到 $mem）" }
+        if ($isAnchor) {
+            $volNo = $mA.Groups[1].Value
+            $entryNo = $mA.Groups[2].Value
+            $volFile = Get-ChildItem -LiteralPath (Join-Path $root 'memory\archive') -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like "$volNo-*.md" } | Select-Object -First 1
+            if (-not $volFile) { Fail 2 "memory 锚点指向的卷不存在：$volNo（memory\archive 下没有 $volNo-*.md）" }
+            if (-not (Select-String -LiteralPath $volFile.FullName -Pattern ("^### e" + $entryNo + ' ') -Quiet)) { Fail 2 "memory 锚点不存在：$mem（$($volFile.Name) 里没有 e$entryNo）" }
+        }
+        if (($r.done -eq $true -or $g.release -eq $true) -and -not $isAnchor) {
+            Fail 2 "release/done 只认真锚点：先回写记忆再放行（收到 $mem）"
+        }
         if ($r.done -eq $true -and $g.release -ne $true) { Fail 2 'done=true 但放行闸没开（release 必须 true）' }
 
         $role = $s.current.role
         $step = $s.current.step
-        Add-Log 'handoff.jsonl' ([ordered]@{ ts = (Get-Date -Format o); task_id = $s.id; step = $step; from = $role; status = $r.status; need_from = $r.need_from; done = $r.done; gates = "$($g.plan)/$($g.entry)/$($g.work)/$($g.release)" })
+        Add-Log 'handoff.jsonl' ([ordered]@{ ts = (Get-Date -Format o); task_id = $s.id; step = $step; from = $role; status = $r.status; need_from = $r.need_from; done = $r.done; gates = "$($g.plan)/$($g.entry)/$($g.work)/$($g.release)"; memory = $mem })
 
         # 记录本步结果
         $s.steps[-1].status = $r.status

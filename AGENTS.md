@@ -97,14 +97,15 @@
 
 ## 回执契约
 
-所有角色返回同一形状（六字段齐）：
+所有角色返回同一形状（六字段齐，外加 `memory` 与 `gates` 两个必填项）：
 
 ```json
-{"status":"ok|need_input|blocked|fail","output":"","evidence_paths":[],"need_from":"","next":"","done":false}
+{"status":"ok|need_input|blocked|fail","output":"","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"05#e56","gates":{"plan":true,"entry":true,"work":true,"release":true}}
 ```
 
 `reviewer` 额外带 `verdict`（`pass|fail`）与 `score`（0-100）。
 `gates` 是六字段之外的第七个必填项，四布尔：`plan` 方案闸 / `entry` 接手闸 / `work` 动工闸 / `release` 放行闸。
+`memory` 是第八个必填项：写了记忆就给锚点（如 `05#e56`，`submit` 会核这个锚点真实存在）；判定不必写就写 `无需：理由`（≥6 字）。**`release=true` 或 `done=true` 只认真锚点**——没交代记忆不给放行。
 `done` 只有 `router` 能在 `reviewer` pass 之后置真；三条判据同时满足才算 done：**产物存在 + reviewer pass + evidence 路径能打开**。
 
 ## 命令
