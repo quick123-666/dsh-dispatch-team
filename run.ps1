@@ -10,6 +10,8 @@ param(
     [switch]$UpdateHash,
     [string]$Task = '',
     [switch]$Recall,
+    # 动工闸跳过开关（G1）：确实不需要快照时显式加，输出里会留痕
+    [switch]$NoSnapshot,
     # 留痕去重窗口（秒）：同一 conv_id 内重复跑只记一行，防 sync 连跑四副本刷屏；0 = 每跑必记
     [int]$TraceIntervalSeconds = 120,
     # 兜住多余/未知参数：参数绑定阶段不能用来判断合法性（S12），先收下再自己判
@@ -97,6 +99,9 @@ $required = @(
     'memory\search-memory.ps1',
     'memory\_index.md',
     'AGENTS.md',
+    'tools\build-agents-core.ps1',
+    'tools\gate.ps1',
+    'tools\hats.ps1',
     'control\copies.json'
 )
 
@@ -119,6 +124,47 @@ if ($UpdateHash) {
         $p = Join-Path $root $f
         if (-not (Test-Path -LiteralPath $p)) { [Console]::Error.WriteLine("缺件，拒绝重登记：$f"); exit 1 }
         $map[$f] = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash
+    }
+    # 动工闸（G1，2026-12-12）：改 mustMatch 前必须先有快照，否则拒绝重登记。
+    # 判据：git 里已改动/新增的 mustMatch 文件，在 _snapshots\ 下要有同名副本，且「副本 mtime」或
+    # 「所在快照目录创建时间」有其一不早于上次提交。
+    # 为什么要加目录创建时间：Copy-Item 会保留源文件 mtime，刚落的快照会被判成旧快照而假拒绝
+    # （2026-12-12 实测：16:12 落的快照源文件 mtime 是 16:04，早于 16:05 的提交）。
+    # 弱一点没关系：它拦的是「一次都没留底」这种最常见的事故，不是证明快照内容一定正确。
+    if (-not $NoSnapshot -and $cfg.mustMatch -and (Test-Path (Join-Path $root '.git'))) {
+        $lastCommit = 0
+        try { $lastCommit = [int](& git -C $root log -1 --format=%ct 2>$null) } catch { $lastCommit = 0 }
+        $changed = @()
+        foreach ($l in @(& git -C $root status --porcelain 2>$null)) {
+            if ($l.Length -lt 4) { continue }
+            $p = $l.Substring(3).Trim('"').Trim()
+            if ($p -match ' -> ') { $p = ($p -split ' -> ')[-1] }
+            $p = $p -replace '/', '\'
+            if (@($cfg.mustMatch) -contains $p) { $changed += $p }
+        }
+        if ($changed) {
+            $snapRoot = Join-Path (Split-Path $root -Parent) '_snapshots'
+            $bad = @()
+            foreach ($f in $changed) {
+                $leaf = Split-Path $f -Leaf
+                $cands = @()
+                if (Test-Path -LiteralPath $snapRoot) {
+                    $cands = @(Get-ChildItem -LiteralPath $snapRoot -Recurse -File -ErrorAction SilentlyContinue |
+                        Where-Object {
+                            if ($_.Name -ne $leaf) { return $false }
+                            $stampFile = ([DateTimeOffset]$_.LastWriteTimeUtc).ToUnixTimeSeconds()
+                            $stampDir = ([DateTimeOffset]$_.Directory.CreationTimeUtc).ToUnixTimeSeconds()
+                            return ([Math]::Max($stampFile, $stampDir) -ge $lastCommit)
+                        })
+                }
+                if (-not $cands) { $bad += $f }
+            }
+            if ($bad) {
+                [Console]::Error.WriteLine("拒绝重登记（动工闸 G1）：这些保护文件改了却没有本轮的 _snapshots 副本：$($bad -join ', ')")
+                [Console]::Error.WriteLine('先落快照（改前版本复制进 _snapshots\<任务>-<时间>\）再 -UpdateHash；确无必要时加 -NoSnapshot 显式跳过')
+                exit 1
+            }
+        }
     }
     $man = [ordered]@{
         '$comment'    = 'mustMatch 各件的期望哈希（S16）。改完任一件：在最新那处跑 .\run.ps1 -UpdateHash 重登记 → sync → push。run.ps1 在每个副本都拿自己这 N 件的 SHA256 与这里比对，所以「几处一起改错」也拦得住。'
@@ -191,6 +237,99 @@ if ($cfg -and $cfg.mustMatch) {
     }
 }
 
+# 闸门机械检查（G2，2026-12-12）：先闸后做不再只靠自觉。
+# M4：AGENTS 里注入的闸块必须与真源 work\gate\current.json 一致（不一致＝注入的是旧状态）。
+# M5：git 里有 mustMatch 改动，却没有 open 闸 —— 说明跳过了方案闸/动工闸，直接拒绝。
+$gateCheck = '（跳过：无 tools\gate.ps1）'
+$gatePath = Join-Path $root 'tools\gate.ps1'
+if (Test-Path -LiteralPath $gatePath) {
+    $statePath = Join-Path $root 'work\gate\current.json'
+    $gateOpen = $false; $gateTask = ''; $gate = $null
+    if (Test-Path -LiteralPath $statePath) {
+        try { $gate = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $gate = $null }
+        if ($gate) { $gateOpen = ($gate.status -eq 'open'); $gateTask = [string]$gate.task }
+    }
+    $gout = @(& pwsh -NoProfile -File $gatePath check 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output ($gout -join "`n")
+        Write-Output '闸块过期（M4）：跑 tools\gate.ps1 begin / release 重新生成'
+        exit 1
+    }
+    if ((Test-Path (Join-Path $root '.git')) -and -not $gateOpen -and $cfg -and $cfg.mustMatch) {
+        $dirty = @()
+        foreach ($l in @(& git -C $root status --porcelain 2>$null)) {
+            if ($l.Length -lt 4) { continue }
+            $p = $l.Substring(3).Trim('"').Trim()
+            if ($p -match ' -> ') { $p = ($p -split ' -> ')[-1] }
+            $p = $p -replace '/', '\'
+            if (@($cfg.mustMatch) -contains $p) { $dirty += $p }
+        }
+        if ($dirty) {
+            Write-Output "未开闸却改了保护文件（G2/M5）：$($dirty -join ', ')"
+            Write-Output '先 .\tools\gate.ps1 begin -Task … -Change … -Verify … -Rollback … -Approval "用户原话"，改完再 release'
+            exit 1
+        }
+    }
+    if ($gateTask) { $gateCheck = "闸 $(if ($gateOpen) { 'open' } else { 'released' })：$gateTask" } else { $gateCheck = '（无闸记录）' }
+}
+
+# 五帽阶段机械检查（H1-H5，2026-12-12）：角色卡只是文本，看得见、拦不住。
+# 阶段顺序落在 work\workflow\current.json，注入到 AGENTS 的 hats 块，这里对记录做机械检查。
+# H1 块与真源一致；H2 帽子与阶段匹配、历史无跳步；H3 建设期必须有 open 闸；
+# H4 close 必须有 reviewer pass 且带「命令 + 退出码 0 + 能打开的路径」；H5 回环不超 3。
+$hatsCheck = '（跳过：无 tools\hats.ps1）'
+$hatsPath = Join-Path $root 'tools\hats.ps1'
+if (Test-Path -LiteralPath $hatsPath) {
+    $wPath = Join-Path $root 'work\workflow\current.json'
+    $w = $null
+    if (Test-Path -LiteralPath $wPath) {
+        try { $w = Get-Content -LiteralPath $wPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+        catch { Write-Output "workflow 记录解析失败（H1）：$($_.Exception.Message)"; exit 1 }
+    }
+    $hout = @(& pwsh -NoProfile -File $hatsPath check 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output ($hout -join "`n")
+        Write-Output 'hats 块与真源不一致（H1）：跑 tools\hats.ps1 stage -To <当前阶段> 重新生成，别手改 AGENTS'
+        exit 1
+    }
+    if ($w) {
+        $hatMap = @{ 'plan' = 'planner'; 'build' = 'builder'; 'review' = 'reviewer'; 'close' = 'router' }
+        $st = [string]$w.stage
+        if (-not $hatMap.ContainsKey($st) -or $hatMap[$st] -ne [string]$w.hat) {
+            Write-Output "帽子与阶段不匹配（H2）：stage=$($w.stage) hat=$($w.hat)"
+            exit 1
+        }
+        $hatLegal = @{ 'plan' = @('build'); 'build' = @('review'); 'review' = @('build', 'close') }
+        $hist = @($w.history)
+        for ($i = 1; $i -lt $hist.Count; $i++) {
+            $a = [string]$hist[$i - 1].to; $b = [string]$hist[$i].to
+            if (-not $hatLegal.ContainsKey($a) -or -not (@($hatLegal[$a]) -contains $b)) {
+                Write-Output "阶段跳步（H2）：记录里出现 $a → $b（只许 plan→build→review→close，review 可回 build）"
+                exit 1
+            }
+        }
+        if ([int]$w.round -gt [int]$w.maxRounds) {
+            Write-Output "回环超限（H5）：$($w.round)/$($w.maxRounds) —— 同一失败别再来第四次，升级给人"
+            exit 3
+        }
+        if (@('build', 'review') -contains $st -and -not [bool]$gateOpen) {
+            Write-Output "在建阶段却没有 open 闸（H3）：$st 阶段必须先 tools\gate.ps1 begin，改完再 release"
+            exit 1
+        }
+        if ($st -eq 'close') {
+            if (-not $w.reviewPass) { Write-Output '没有 reviewer pass 就收口（H4）：不许自己给自己盖章，交给人看'; exit 3 }
+            if ($null -eq $w.evidence -or [int]$w.evidence.exit -ne 0) { Write-Output "验收退出码不是 0 却收口（H4）：$($w.evidence.exit)"; exit 3 }
+            $ep = [string]$w.evidence.path
+            if (-not $ep) { Write-Output '收口没带证据路径（H4）'; exit 3 }
+            $efull = if ([IO.Path]::IsPathRooted($ep)) { $ep } else { Join-Path $root $ep }
+            if (-not (Test-Path -LiteralPath $efull)) { Write-Output "证据路径打不开（H4）：$ep"; exit 3 }
+        }
+        $hatsCheck = "$st / $($w.hat)，回环 $($w.round)/$($w.maxRounds)，闸 $(if ($gateOpen) { 'open' } else { '未开' })"
+    } else {
+        $hatsCheck = '（无在跑任务）'
+    }
+}
+
 # 记忆体检（M1）：核 / 卡 / 索引 / 地图红线 + 块头字段 + 锚点可解析
 $memCheck = '（跳过：无 memory\lint-memory.ps1）'
 $memLint = Join-Path $root 'memory\lint-memory.ps1'
@@ -202,6 +341,21 @@ if (Test-Path -LiteralPath $memLint) {
         exit 1
     }
     $memCheck = '记忆体检通过（核/卡/索引红线）'
+}
+
+# 注入块新鲜度（M3，2026-12-12）：宿主只认 AGENTS.md 一个注入面，且不解析 @import；
+# 核的结论靠 tools\build-agents-core.ps1 复制进 AGENTS 的 generated 块，每轮随本文件注入。
+# 改了核没重新生成 = 自动注入的还是旧结论，静默失败，必须在这里拦。
+$injectCheck = '（跳过：无 tools\build-agents-core.ps1）'
+$injectGen = Join-Path $root 'tools\build-agents-core.ps1'
+if (Test-Path -LiteralPath $injectGen) {
+    $inj = @(& pwsh -NoProfile -File $injectGen -Check 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output ($inj -join "`n")
+        Write-Output '注入块过期（M3）：跑 .\tools\build-agents-core.ps1 → .\run.ps1 -UpdateHash → sync -Apply（注入块在 AGENTS.md 里，AGENTS 在 mustMatch）'
+        exit 1
+    }
+    $injectCheck = '注入块与核一致（随每轮上下文注入）'
 }
 
 # 记忆检索可用性（M2，2026-12-11）：核只剩指针，检索就是取用记忆的唯一通道。
@@ -241,6 +395,9 @@ if (-not $Quiet) {
     Write-Output "副本校验：$copyCheck"
     Write-Output "哈希清单：$manCheck"
     Write-Output "记忆体检：$memCheck"
+    Write-Output "注入块：$injectCheck"
+    Write-Output "闸门：$gateCheck"
+    Write-Output "五帽：$hatsCheck"
     Write-Output "记忆检索：$searchCheck"
     if ($memHint) {
         Write-Output ""

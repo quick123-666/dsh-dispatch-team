@@ -262,3 +262,7 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 - 2026-12-10 建目录，单脑五帽形态落地。
 
 > 更早的架构说明、目录导览、实测记录、**四处**副本哈希口径见 `docs/AGENTS-历史与状态.md`（原写「三处」，12-11 哈希清单那轮扩到四处：加入会话根层）。
+
+- 2026-12-12 16:0x 五帽机械化：真源 work\workflow\current.json + tools\hats.ps1（begin/stage/pass/fail/close/sync/check）+ AGENTS hats 注入块 + run.ps1 H1-H5（H4/H5 走 exit 3）+ 六条负例实测；核 25 条（e66），卡 66 张，33 项必检。
+
+- 2026-12-12 16:5x 修 G1 假拒绝：判据改为「副本 mtime 与快照目录创建时间取较晚者」。原判据只看副本 mtime，而 Copy-Item 保留源 mtime，刚落的快照会被判成旧快照。A/B：2020 mtime 副本 + 新目录 → 放行；整目录无本轮快照 → 仍拒绝。

@@ -33,6 +33,22 @@ frontmatter + 固定段 + `[[双链]]`，区别只是这里按项目、按年月
 
 阈值仍借 `kb-project-spec-tables` 的体积口径：常驻红线 3.5 KB（每轮重复付）、单文件黄线 4 KB、单次读入 12 KB。
 
+## 核怎么进上下文（2026-12-12，唯一一条真注入链）
+
+宿主只认 `AGENTS.md` 一个注入面：它**每轮重读**这个文件，但**不解析** `@import`（实测过：`@memory/home.md` 只以字面量出现，文件内容没被展开）。所以核要进上下文，只能复制进 AGENTS：
+
+```
+memory\home.md（真源） → tools\build-agents-core.ps1（生成） → AGENTS.md 的 memory-core 块 → 每轮注入
+```
+
+```powershell
+pwsh tools\build-agents-core.ps1          # 改完核就重生成（22 条，整块替换）
+pwsh tools\build-agents-core.ps1 -Check   # 只比对；run.ps1 的 M3 每次体检都调它
+pwsh .\run.ps1 -UpdateHash                # 注入块在 AGENTS.md 里，AGENTS 在 mustMatch
+```
+
+顺序不能反：核 → 生成 → 重登记 → sync。漏了生成，`run.ps1` 报「注入块过期（M3）」直接 exit 1，不会静默带旧结论上班。生成块带 `<!-- BEGIN/END memory-core -->` 标记，**别手改块内内容**，改了也会被下次生成覆盖。
+
 ## 写核
 
 - 只写「如果不知道就会做错」的一句话结论，**整行不超过 70 字**（日期、状态、锚点都算在内；`lint-memory.ps1` 按整行长度判）；写不清就说明它该进卡

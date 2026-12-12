@@ -65,7 +65,10 @@
     "control\\roster.md",
     "playbooks\\content.md",
     "playbooks\\product.md",
-    "playbooks\\growth.md"
+    "playbooks\\growth.md",
+    "tools\\build-agents-core.ps1",
+    "tools\\gate.ps1",
+    "tools\\hats.ps1"
   ],
   "neverTouch": [
     "control\\write-scope.json",
