@@ -15,7 +15,7 @@
 #   · 租约互相独立（各自 holder_id 不同）
 param(
     [string]$CardRoot = '',
-    [string]$Python = 'C:\Users\<USER>\AppData\Local\Programs\Python\Python312\python.exe',
+    [string]$Python = '',
     [int]$PortA = 8851,
     [int]$PortB = 8852
 )
@@ -25,6 +25,17 @@ $fail = 0
 function Check($name, $ok, $detail) {
     if ($ok) { Write-Output ("  [PASS] {0} —— {1}" -f $name, $detail) }
     else { Write-Output ("  [FAIL] {0} —— {1}" -f $name, $detail); $script:fail++ }
+}
+
+# 解释器怎么找（不硬编码本机路径 —— 硬编码会让脱敏副本残留绝对路径，换机器也失效）。
+# 优先级：-Python 传入 > PATH 里的 python。
+if (-not $Python) {
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($pyCmd) { $Python = $pyCmd.Source }
+    else {
+        Write-Output '  [FAIL] 找不到 python：请用 -Python 指定解释器，或把 python 加进 PATH'
+        exit 1
+    }
 }
 
 # 卡仓库位置怎么找（不硬编码本机路径 —— 硬编码会让脱敏副本残留绝对路径，
