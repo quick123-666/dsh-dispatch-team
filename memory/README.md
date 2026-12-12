@@ -2,6 +2,24 @@
 
 一句话：**核放「忘了会出事」的结论，卷放「当时到底发生了什么」，流水只追加不改。**
 
+## 记忆在哪（2026-12-12 起单点真源）
+
+**真源只有一份**：`<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo\memory`
+（声明在 `control/copies.json` 的 `memoryRoot` 字段 —— 那文件是 neverTouch，四处手改）
+
+其余三份副本的 `memory\` 目录是 **junction（目录联接）**指向真源：
+
+| 副本 | memory/ 是什么 |
+|---|---|
+| repo | **真源本体** |
+| desktop / chat / template | junction → 真源 |
+
+所以：**在哪个副本里写记忆，写的都是真源那一份**，四份永远一致，改一处四份都变。
+`memory\MEMORY.md` 已从 `mustMatch` 移出（进 `mayDiffer`）—— 留在这儿会被 S15 逼着四处哈希一致，
+那等于把「四份各一份记忆」又请回来。
+
+改记忆只改真源那一处。**别在副本里建 junction 之外的东西**，那会变回多份。
+
 | 层 | 文件 | 硬上限 | 谁读 |
 |---|---|---|---|
 | 核 | `MEMORY.md` | **≤ 3.5 KB / ≤ 30 条 / 单条 ≤ 70 字**（含 `- 日期 [状态] 结论 → 卷#eN` 整行） | 每轮常驻 |

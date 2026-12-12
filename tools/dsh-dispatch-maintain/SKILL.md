@@ -26,16 +26,17 @@ description: dsh-dispatch-team（单执行体多角色工作流骨架）的专�
 
 维护面内的文件分三档：
 
-- **mustMatch（必须字节一致；清单只认 `control\copies.json`，不在这里抄份数）**：`run.ps1`、AGENTS.md、RULES.md、docs\DSH护栏接法.md、control\routing.md、dispatch.ps1、control\guard\pre-tool-use.ps1、control\guard\hooks.json、dsh-plugin\index.js、dsh-plugin\verify-guard.mjs、dsh-plugin\verify-rules-source.mjs、memory\MEMORY.md
-- **docs（5 份，四处都在且同步）**：README.md、README.en.md、docs\踩坑-骨架与护栏.md、docs\AGENTS-历史与状态.md、control\hash-manifest.json
+- **mustMatch（必须字节一致）**：清单**只认 `control\copies.json`** —— 本文件不抄件名、不抄份数（抄了就是第二份真相，必然漂移；2026-12-12 就是抄的这份把 `memory\MEMORY.md` 留到了过期）。
+- **docs（各处都在且同步）**：清单在 `config\project.json` 的 `docs` 数组，同样不在这儿抄。
+- **记忆（2026-12-12 起不在同步面里）**：记忆是**单点真源** —— 真源在 `config\project.json` 的 `memoryRoot`，其余三份副本的 `memory\` 是 junction 指向它。**记忆目录整组不进同步白名单**：同步过去等于自己覆盖自己，还会在真源里堆 `.bak` 垃圾。要同步记忆就改真源那一处，junction 会自动生效。
 - **哈希清单（S16）**：`control\hash-manifest.json` 登记 mustMatch 各件的期望 SHA256，`run.ps1 -UpdateHash` 重登记；`run.ps1` 在每个副本都拿自己那份清单比对登记值——抓「几处一起改错」与「清单过期」，这两件事 S15 的「彼此相同」抓不到。
-- **neverTouch（永不覆盖）**：`control\write-scope.json`（桌面 593B / repo 555B，故意不同）、`control\copies.json`、`memory\MEMORY.md`、`work\`、`logs\`、`*.bak-*`
+- **neverTouch（永不覆盖）**：`control\write-scope.json`（桌面 593B / repo 555B，故意不同）、`control\copies.json`、`memory\`（整个目录）、`work\`、`logs\`、`*.bak-*`
 
 ## 二、四条铁律
 
 1. **先定方向，再同步。** 默认 `-From repo`，但 repo 不一定是新的。`status.ps1` 报漂移后先看时间与内容：谁新谁当源（例：会话根层 AGENTS.md 2026-12-11 10:57 带「方案闸」，repo 9:19 版没有 → 该 `-From chat`）。注意 `-Set code` 会把 mustMatch 里的 **AGENTS.md 一并按源覆盖**：某处 AGENTS 更新时先 `-From 那一处`，否则只能靠 `AGENTS.md.bak-<时间戳>` 还原（2026-12-11 实际发生过一次）。
    - **自动兜底**：`sync.ps1` 自带「目标更新」闸——目标文件比源新（容差 5 秒）就标 `newer-skip` 拒覆盖、退出码 1；确要覆盖加 `-Force`。它只挡「方向选错」，不替你判内容谁对。
-2. **只动白名单。** 白名单外的文件一个都不碰，尤其桌面 `write-scope.json` 与 `MEMORY.md`；`sync.ps1` 命中 neverTouch 直接拒跑。
+2. **只动白名单。** 白名单外的文件一个都不碰，尤其桌面 `write-scope.json` 与整个 `memory\` 目录；`sync.ps1` 命中 neverTouch 直接拒跑。
 3. **改前必留底。** 覆盖目标文件前自动写 `<文件>.bak-<yyyyMMdd-HHmmss>`；桌面已有 10 个 `*.bak-*`，不要当垃圾清。
 4. **幂等可重跑。** 同日重跑 `sync` 全是 noop；`push` 靠「副本 tree 与远端 tree 相同」短路，返回 0 并打印「无需推送」；`tables` 重跑结论不变。
 

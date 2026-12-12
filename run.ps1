@@ -127,7 +127,12 @@ if ($UpdateHash) {
         generatedFrom = $root
         files         = $map
     }
-    $man | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $root 'control\hash-manifest.json') -Encoding UTF8
+    # 行尾必须 LF：Set-Content 在 Windows 上写 CRLF，会把整个文件变成 CRLF，
+    # 提交时 git diff --check 全是 trailing whitespace（2026-12-12 实测）。
+    # 用 .NET 写字节强制 LF，不依赖 Set-Content。
+    $manPath = Join-Path $root 'control\hash-manifest.json'
+    $manJson = ($man | ConvertTo-Json -Depth 5) -replace "`r`n", "`n"
+    [System.IO.File]::WriteAllText($manPath, $manJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
     Write-Output "已重登记哈希清单：control\hash-manifest.json（$($map.Count) 件，源 $root）"
     exit 0
 }

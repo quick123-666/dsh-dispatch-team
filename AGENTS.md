@@ -129,12 +129,13 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 
 | 层 | 位置 | 硬上限 | 谁写 |
 |---|---|---|---|
-| 核 | `memory/MEMORY.md` | **≤ 3.5 KB / ≤ 30 条 / 单条 ≤ 70 字**（含 `- 日期 [状态] 结论 → 卷#eN` 整行；每轮常驻，进 mustMatch） | 只写「本文件 / `RULES.md` / 角色卡里没有、且不知道就会做错」的结论；**抄已有规则进核＝第二份真相，禁止**，形状 `- 日期 [状态] 结论 → 卷#eN` |
+| 核 | `memory/MEMORY.md` | **≤ 3.5 KB / ≤ 30 条 / 单条 ≤ 70 字**（含 `- 日期 [状态] 结论 → 卷#eN` 整行；每轮常驻） | 只写「本文件 / `RULES.md` / 角色卡里没有、且不知道就会做错」的结论；**抄已有规则进核＝第二份真相，禁止**，形状 `- 日期 [状态] 结论 → 卷#eN` |
 | 卷 | `memory/archive/<年>-<月>/<序号>-<主题>.md` | **单卷 ≤ 12 KB**（超了就按主题拆） | 条目原文一字不改；块头五行机读（日期/状态/主题/关键词/结论） |
 | 索引 | `memory/archive/INDEX.md` | **≤ 1 KB**，且「索引 + 最重卷 ≤ 12 KB」 | 加了卷才加一行 |
 | 私有 | `memory/<角色>/` | 不设限 | 只有本人 |
 | 流水 | `logs/` | 不设限，只追加 | 审计，不改不删 |
 
+- **记忆是单点真源（2026-12-12）**：真源在 `<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo\memory`（声明在 `control/copies.json` 的 `memoryRoot`），其余三份副本的 `memory\` 是 junction 指向它。**在哪个副本写记忆都是写那一份**。`memory\MEMORY.md` 已移出 mustMatch —— 留在这儿会被 S15 逼着四处哈希一致，等于把「四份各一份记忆」请回来。
 - 写核口径、条目形状、主题词表、谁来搬：**只看 `memory/README.md`**（第二份真相必然漂移，这里不重复）。
 - 找记忆走 `pwsh memory\search-memory.ps1 -Query "…"`：先核、再索引、再卷，命中也只回锚点 + 结论一行；要原文才加 `-Raw`。**禁止 cat 整卷。**
 - 体检走 `pwsh memory\lint-memory.ps1`，`run.ps1` 已接入（任一红线不过 exit 1）。
@@ -155,6 +156,10 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 > 某条的口径后来被改了，在**原条目末尾**加一个 `〔已被 MM-DD 取代：…〕` 标记，指向取代它的那条，
 > 不去改旧文字——旧记录本身就是「当时是什么口径」的证据，抹掉就没法追溯了。
 > 判当前口径看**标记指向的新条目**，不看带标记的旧条目。
+
+- 2026-12-12 维护 skill 的清单同步改（第二份真相）：改完真源才想起 `tools\dsh-dispatch-maintain\config\project.json` 是 `control\copies.json` 的**第二份真相** —— 它 mustMatch 还写 12 件（含 `memory\MEMORY.md`）、docs 还列 11 条 `memory\*`，全是过期的。危险不在报错，在**假绿**：`status.ps1` 拿自己那份过期清单去比，报「12/12 一致 → 结论 OK」，实际什么也没检到；而 `sync.ps1` 按这份清单同步，会**往 junction 里的文件写**（= 写真源自己），在真源里堆 `.bak` 垃圾。修法：`project.json` 的 mustMatch 去 `memory\MEMORY.md`（12→11）、docs 去全部 `memory\*`（17→6，记忆目录是 junction，同步过去等于自己覆盖自己）、neverTouch 加 `memory\`、加 `memoryRoot` 字段；`SKILL.md` 第 29 行**抄了一份 mustMatch 件名清单**（正是本文件禁止的「第二份真相」，而且抄的正是过期那份）改成只指向 `control\copies.json`，不抄件名不抄份数。同步到可加载副本走 `repo\tools\sync-maintain-skill.ps1 -Apply`（单向，带「副本更新」闸）。验收：正本 vs 副本 6 文件全 SAME；`status.ps1` → mustMatch 11/11 一致（四份）、docs 6 份 × 四处在位、exit 0；`sync.ps1` 预演 → 51 处全 noop、0 个 memory 条目。
+
+- 2026-12-12 记忆改单点真源 + 多账号两条腿：①**记忆**：四份副本的 `memory/` 原本各存一份完整的（13 个文件逐个哈希全同），谁在哪个副本开项目就写进哪一份 —— 四套记忆互不相通。现改为**单点真源**：真源 = repo 副本那份，其余三份的 `memory\` 删掉后用 `New-Item -ItemType Junction` 重建指向真源，**不用改一行代码**（现有脚本全按 `$root\memory\...` 定位，junction 让那条路径照样通）。实证：写真源 → 三份副本立刻可见 → 回滚后全没有，是同一物理文件。配套：`memory\MEMORY.md` 移出 `mustMatch`（进 `mayDiffer`）—— 留在这儿会被 S15 强制四处哈希一致，等于把「四份各一份记忆」请回来；`control/copies.json` 加 `memoryRoot` 字段指明真源（该文件 neverTouch，四处手改）；哈希清单 `-UpdateHash` 重登记为 11 件。②**多账号**（主人定 A 方案 = 只隔离写入，召回不动）：`mind_server.py` 的 `report()` 加 `about_uid` 参数（缺省回落 `local_uid`，单账号行为不变），`/report` 按 `body.account` → `X-Whale-Account` 头 → 默认三级取，`/remember` 按 `body.about_uid` → `body.account` → `X-Whale-Account` 头 三级取，落进 `mem.about_uid`（该字段早有 58 处引用，只是从来没人真传值）。③**一人一卡**：撞车根因是 SQLite WAL 单写者（10:34 实测一次 `/report` 报 `database is locked`）—— `card_dir = dirname(db_path)`，租约文件就在 card_dir 里，所以「换一份 card_dir + 一个端口」就等于换一张卡，租约天然隔离，**零代码改动**。三条新判据进 `tools/`（不在 mustMatch）：`test-account-isolation.ps1`（6/6，负例去掉账号头必变红）、`test-one-card-per-account.ps1`（11/11，临时副本不碰生产库，两卡并发各写 5 次零 locked）。踩坑：卡有**语义去重**，探针换时间戳仍会命中上一轮旧行并返回旧 mem_id，标 `dead=1` 也照样命中 —— 判据自己会被上一次的残留污染，探针必须加随机串且清理要真 DELETE。
 
 - 2026-12-12 至少留痕（run.ps1 记账）+ 宿主口径改准：豆包桌面（`<APP>.exe` 在进程链上）的工具 shell 是宿主生成的 `pwsh -NoProfile` 一次性包装，profile 的 `PowerShell.Exiting` 钩子永不触发、也没有可注册的会话结束事件，所以「每次会话都记」在这边机械做不到。退到能保证的最强口径：`run.ps1` 每次跑就往 `logs\sessions.jsonl` 追加一行（`trigger=run.ps1`、`conv_id` 取 `MCP_VM_CONVERSATION_ID`、`host=doubao-desktop`、`memory_age_m`、`vol_newest`），同一 conv 120 秒内重复只记一行（`-TraceIntervalSeconds 0` 关掉），防 `sync` 连跑四副本各写一行刷屏；`stop.ps1` 的记录也补了 `conv_id`/`host`。同时把「前三层已装待重启」改准为**只对 DSH 生效**——之前那句会让豆包桌面会话误以为有护栏，本轮就是被这个误判带偏过。实测：`run.ps1 -TraceIntervalSeconds 0` 落 `{"trigger":"run.ps1","conv_id":"…","host":"doubao-desktop",...}`；改前 exit 1（S15 副本不一致），是预期。
 - 2026-12-12 前三层接线（路线 B 插件已装）：`control/guard/pre-tool-use.ps1` 之前只离线验过、没人调。本轮把 `dsh-plugin/` 打磨成可装形态并真装进桌面 profile：插件名去掉 `@local` 作用域（cordis 按 `insert.name` 走 node_modules 解析，作用域名与目录名对不上会解析失败），`cordis.patch.yml` 改指向正本仓脚本，新增 `audit`（每次调用直接写 `logs\tool-log.jsonl`，不再依赖 `post-tool-use.ps1` 的 `$input | Out-String`——那写法在 stdin 不关时会挂死）与 `skipReadOnly`（只读工具不跑 pwsh，省 0.3–0.8 s）。安装走 `dsh-plugin/install.ps1`：复制到 `~\.dsh\plugins\`、登记 `dependencies` + `dsh.profile.bundles`、建 junction 指向插件目录（**不跑 pnpm**，不动 lockfile），改前自动备份 profile `package.json`，`-Uninstall` 撤回。同时把四副本路径补进 `control\write-scope.json` 的 `allowAbsolute`——否则护栏以正本仓为根，往桌面/模板/会话副本同步会被判 `[R9-outside]`。验证：`node dsh-plugin/verify-guard.mjs` 21 例 FAIL 0（含 R1/R3/R5/R8/R9 与 C1/C2/C3/C5/C7、中文路径、R8 豁免、自指放行）；假 ctx 跑 `apply` → 根外写 deny、根内写 allow、`rm -rf` deny、只读 allow；装后 `import` 已装模块 exit 0。**生效需重启 DSH**：插件在宿主启动时加载，当前进程仍是旧状态，`logs\tool-log.jsonl` 尚未长出。

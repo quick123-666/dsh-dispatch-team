@@ -1,6 +1,8 @@
 {
   "$comment": "dsh-dispatch-team 的维护面：一个仓库 + 三处副本 + 一套规范表。本文件是唯一的路径清单，脚本只读它，不许在脚本里硬编码路径。",
   "project": "dsh-dispatch-team",
+  "memoryRoot": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo\\memory",
+  "memoryRootNote": "记忆是单点真源（2026-12-12）：其余三份副本的 memory\\ 是 junction 指向它，所以记忆目录**不进同步白名单** —— 同步过去等于自己覆盖自己。口径细节看 memory\\README.md。",
   "remote": "quick123-666/dsh-dispatch-team",
   "$remoteNote": "正本仓（copies.role=truth+push 那处）自 2026-12-11 起**不挂任何 git 远端**：对外两个远端都只收脱敏副本，正本历史不出本机。这个字段只给 push.ps1 拼 URL 与 gh api 回读用。",
   "gitea": {
@@ -48,8 +50,7 @@
     "control\\guard\\hooks.json",
     "dsh-plugin\\index.js",
     "dsh-plugin\\verify-guard.mjs",
-    "dsh-plugin\\verify-rules-source.mjs",
-    "memory\\MEMORY.md"
+    "dsh-plugin\\verify-rules-source.mjs"
   ],
   "docs": [
     "README.md",
@@ -57,22 +58,12 @@
     "docs\\踩坑-骨架与护栏.md",
     "docs\\AGENTS-历史与状态.md",
     "control\\hash-manifest.json",
-    "control\\guard\\stop.ps1",
-    "memory\\README.md",
-    "memory\\lint-memory.ps1",
-    "memory\\search-memory.ps1",
-    "memory\\archive\\INDEX.md",
-    "memory\\archive\\2026-12\\01-护栏与规则.md",
-    "memory\\archive\\2026-12\\02-崩溃与事故.md",
-    "memory\\archive\\2026-12\\03-路由与闸门.md",
-    "memory\\archive\\2026-12\\04-仓库与副本.md", 
-    "memory\\archive\\2026-12\\05-推送与脱敏.md",
-    "memory\\questions.md",
-    "memory\\test-recall.ps1"
+    "control\\guard\\stop.ps1"
   ],
   "neverTouch": [
     "control\\write-scope.json",
     "control\\copies.json",
+    "memory\\",
     "work\\",
     "logs\\",
     "*.bak-*",
