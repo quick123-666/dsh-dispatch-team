@@ -1,7 +1,7 @@
 {
-  "$comment": "骨架的四份副本清单。run.ps1 读它比对 mustMatch 的哈希是否处处一致（S15），并核 control\\hash-manifest.json 的登记值（S16）。路径不存在就跳过。记忆三层：memory\\MEMORY.md（核）已移出 mustMatch —— 记忆是单点真源，见 memoryRoot，不跟着副本同步。本文件属 neverTouch：sync 不同步它，改它要四处手改（repo / desktop / chat / template）。",
+  "$comment": "骨架的四份副本清单。run.ps1 读它比对 mustMatch 的哈希是否处处一致（S15），并核 control\\hash-manifest.json 的登记值（S16）。路径不存在就跳过。记忆（memory\\，一卡一条 + junction 单点真源）整组不进 mustMatch 与同步，见 memoryRoot。本文件属 neverTouch：sync 不同步它，改它要四处手改（repo / desktop / chat / template）。",
   "memoryRoot": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo",
-  "memoryRootNote": "记忆唯一真源。2026-12-12 起：四份副本的 memory/ 全部合并到这一份，其余副本的 memory/ 只留一个指针文件（POINTER.md）指回来。改记忆只改 memoryRoot 这一处。",
+  "memoryRootNote": "记忆唯一真源。2026-12-12 起：四份副本的 memory/ 全部合并到这一份，其余三份的 memory\\ 是 junction（目录联接）指向它。改记忆只改 memoryRoot 这一处。",
   "copies": [
     {
       "name": "repo",
@@ -35,7 +35,6 @@
   ],
   "mayDiffer": [
     "README.md",
-    "control\\write-scope.json",
-    "memory\\MEMORY.md"
+    "control\\write-scope.json"
   ]
 }

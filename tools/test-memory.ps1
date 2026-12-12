@@ -4,16 +4,16 @@
   记忆系统的负例测试台：在 %TEMP% 的镜像副本里把东西改坏，看红线是否真拦。
 
 .DESCRIPTION
-  为什么不在真仓里做：这些用例故意把核撑过 3.5 KB、删字段、改坏 run.ps1——
+  为什么不在真仓里做：这些用例故意把核撑过 3.5 KB、删卡里的段、造重复 alias——
   在真相源上做等于自伤。镜像用 robocopy 复制（排除 .git），跑完删目录即回收。
 
-  覆盖：
-  - lint 四条红线：核超量（体积/条数）、卷缺字段
+  覆盖（2026-12-12 记忆改「一卡一条」后重写）：
+  - 核：体积 / 条数
+  - 卡：单卡体积、缺 frontmatter 字段、缺内容段、alias 重复、本机路径形状、死链、superseded 缺 superseded_by
+  - 索引：过期（-Check）
   - S16 哈希清单：改坏 mustMatch 一件必须报「哈希清单不符」
-  - search 过滤：-Since / -Status / -Topic 三层一致、-CoreOnly、-Raw、-Max 0、词表外状态
-  - 索引层：按条件收窄时必须排除（索引行无日期/状态/主题字段）
-  - 排序：「已被取代」必须垫底
-  - 派单闸：plan=false / 缺 gates / 缺 memory / 假锚点 / 无需配 release 必须 exit 2，合法回执必须推进
+  - search：-Since / -Status / -Topic / -CoreOnly / -Raw / -Max 0 / 空 Query / 已被取代标注
+  - 派单闸：plan=false / 缺 gates / 缺 memory / 假锚点 / 空 memory / 无需配 release → exit 2；合法回执 → 推进
 
 .PARAMETER Repo
   真相源仓库根，默认按脚本位置推断（..\repo）。
@@ -34,7 +34,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# 本脚本住在 <repo>\tools\，上一层就是仓库根
 if (-not $Repo) { $Repo = Split-Path $PSScriptRoot -Parent }
 if (-not (Test-Path -LiteralPath (Join-Path $Repo 'run.ps1'))) {
   [Console]::Error.WriteLine("找不到仓库：$Repo（用 -Repo 指定）")
@@ -62,40 +61,164 @@ function Restore($rel) { Copy-Item -LiteralPath (Join-Path $Repo $rel) -Destinat
 function Note($m) { [Console]::Out.WriteLine('      > ' + $m) }
 
 $mMem = Join-Path $mir 'memory'
-$core = Join-Path $mMem 'MEMORY.md'
+$homePath = Join-Path $mMem 'home.md'
 $mLint = Join-Path $mMem 'lint-memory.ps1'
 $mSearch = Join-Path $mMem 'search-memory.ps1'
-$vol02 = Join-Path $mMem 'archive\2026-12\02-崩溃与事故.md'
-$vol03 = Join-Path $mMem 'archive\2026-12\03-路由与闸门.md'
+$cardsDir = Join-Path $mMem 'cards\2026-12'
+$firstCard = (Get-ChildItem -LiteralPath $cardsDir -File -Filter '*.md' | Where-Object { (Select-String -LiteralPath $_.FullName -Pattern '^card_id: e33$' -Quiet) } | Select-Object -First 1)
+if (-not $firstCard) { [Console]::Error.WriteLine("镜像里找不到 e33 卡片：$cardsDir"); exit 2 }
+# 相对路径自己拼（不能用 $env:TEMP 长度去切 FullName：TEMP 可能是 8.3 短路径，长度对不上）
+$cardRel = 'memory\cards\' + $firstCard.Directory.Name + '\' + $firstCard.Name
 
-# ---- lint 红线 ----
-Add-Content -LiteralPath $core -Value ('<!-- ' + ('填充' * 700) + ' -->') -Encoding UTF8
+# ---- lint：核 ----
+Add-Content -LiteralPath $homePath -Value ('<!-- ' + ('填充' * 700) + ' -->') -Encoding UTF8
 $null = T 'L1 核超3.5KB' 1 { pwsh -NoProfile -File $mLint }
 if ($global:lastOut -match '核超限') { Note '命中「核超限」' }
-Restore 'memory\MEMORY.md'
+Restore 'memory\home.md'
 
-$lines = Get-Content -LiteralPath $vol02 -Encoding UTF8
-$idx = ($lines | Select-String -Pattern '^- 结论：' | Select-Object -First 1).LineNumber
-$nl = @(); for ($i = 0; $i -lt $lines.Count; $i++) { if ($i -ne ($idx - 1)) { $nl += $lines[$i] } }
-Set-Content -LiteralPath $vol02 -Value $nl -Encoding UTF8
-$null = T 'L2 卷缺结论字段' 1 { pwsh -NoProfile -File $mLint }
-if ($global:lastOut -match '缺「结论：」') { Note '点名到具体条目' }
-Restore 'memory\archive\2026-12\02-崩溃与事故.md'
-
-$cl = Get-Content -LiteralPath $core -Encoding UTF8
+$cl = Get-Content -LiteralPath $homePath -Encoding UTF8
 $dup = ($cl | Where-Object { $_ -match '^-\s' } | Select-Object -First 1)
 $firstEntry = -1; $lastEntry = -1
 for ($k = 0; $k -lt $cl.Count; $k++) { if ($cl[$k] -match '^-\s') { if ($firstEntry -lt 0) { $firstEntry = $k }; $lastEntry = $k } }
-# 不管核现在有几条，都补到 31 条：原先写死「+4 条」，核一瘦身就凑不到超限，用例会假过
-# 2026-12-12 条数线 20→30 后，原来补到 22 条不再超限（L3 变成期望 1 / 实际 0 的假红），改为补到 31 条
+# 不管核现在几条，都补到 31 条（条数线 30，2026-12-12 起）
 $out = @()
 $out += $cl[0..($firstEntry - 1)]
 1..31 | ForEach-Object { $out += $dup }
 if ($lastEntry + 1 -lt $cl.Count) { $out += $cl[($lastEntry + 1)..($cl.Count - 1)] }
-Set-Content -LiteralPath $core -Value $out -Encoding UTF8
-$null = T 'L3 核31条' 1 { pwsh -NoProfile -File $mLint }
+Set-Content -LiteralPath $homePath -Value $out -Encoding UTF8
+$null = T 'L2 核31条' 1 { pwsh -NoProfile -File $mLint }
 if ($global:lastOut -match '条目超限') { Note '命中「条目超限」' }
-Restore 'memory\MEMORY.md'
+Restore 'memory\home.md'
+
+# ---- lint：卡片 ----
+Add-Content -LiteralPath $firstCard.FullName -Value ('<!-- ' + ('填充' * 1400) + ' -->') -Encoding UTF8
+$null = T 'L3 单卡超4KB' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match '单卡超限') { Note '命中「单卡超限」' }
+Restore $cardRel
+
+$ct = [IO.File]::ReadAllText($firstCard.FullName, [Text.Encoding]::UTF8)
+[IO.File]::WriteAllText($firstCard.FullName, ($ct -replace '(?m)^topic: .*\r?\n', ''), (New-Object Text.UTF8Encoding $false))
+$null = T 'L4 卡缺topic字段' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match '卡缺字段 topic') { Note '点名到字段' }
+Restore $cardRel
+
+$ct = [IO.File]::ReadAllText($firstCard.FullName, [Text.Encoding]::UTF8)
+[IO.File]::WriteAllText($firstCard.FullName, ($ct -replace '(?s)## 一句话\s*\r?\n.*?(?=## )', "## 一句话`r`n`r`n"), (New-Object Text.UTF8Encoding $false))
+$null = T 'L5 卡缺「一句话」' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match '缺内容段') { Note '命中「缺内容段」' }
+Restore $cardRel
+
+$fakeCard = Join-Path $cardsDir '_负例-重复alias.md'
+@'
+---
+type: memory
+status: 生效
+created: 2026-12-12
+updated: 2026-12-12
+title: 夹具：重复 alias
+project: dsh-dispatch-team
+project_key: dsh-dispatch
+topic: 事故
+card_id: e991
+tags: [memory/事故]
+aliases: [e991, e33, 夹具]
+keywords: [夹具]
+origin: 负例
+---
+
+## 一句话
+
+夹具
+
+## 要点
+
+- 夹具
+
+## 行为锚点
+
+- 2026-12-12 · e991
+'@ | Set-Content -LiteralPath $fakeCard -Encoding UTF8
+$null = T 'L6 alias 重复' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match 'alias 重复') { Note '点名到冲突别名' }
+Remove-Item -LiteralPath $fakeCard -Force
+
+$pathCard = Join-Path $cardsDir '_负例-本机路径.md'
+@'
+---
+type: memory
+status: 生效
+created: 2026-12-12
+updated: 2026-12-12
+title: 夹具：本机路径
+project: dsh-dispatch-team
+project_key: dsh-dispatch
+topic: 工具
+card_id: e992
+tags: [memory/工具]
+aliases: [e992, 夹具路径]
+keywords: [夹具]
+origin: 负例
+---
+
+## 一句话
+
+夹具
+
+## 要点
+
+- 这行故意写本机路径：<DESKTOP>
+
+## 行为锚点
+
+- 2026-12-12 · e992
+'@ | Set-Content -LiteralPath $pathCard -Encoding UTF8
+$null = T 'L7 卡内本机路径' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match '本机路径形状') { Note '命中「本机路径形状」' }
+Remove-Item -LiteralPath $pathCard -Force
+
+$supCard = Join-Path $cardsDir '_负例-superseded.md'
+@'
+---
+type: memory
+status: superseded
+created: 2026-12-12
+updated: 2026-12-12
+title: 夹具：被取代但没写指向
+project: dsh-dispatch-team
+project_key: dsh-dispatch
+topic: 闸门
+card_id: e993
+tags: [memory/闸门]
+aliases: [e993, 夹具取代]
+keywords: [夹具]
+origin: 负例
+---
+
+## 一句话
+
+夹具
+
+## 要点
+
+- 夹具
+
+## 行为锚点
+
+- 2026-12-12 · e993
+'@ | Set-Content -LiteralPath $supCard -Encoding UTF8
+$null = T 'L8 superseded缺指向' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match 'superseded_by') { Note '命中「superseded_by」' }
+Remove-Item -LiteralPath $supCard -Force
+
+Add-Content -LiteralPath $firstCard.FullName -Value "`r`n- 死链夹具：[[根本不存在的卡]]" -Encoding UTF8
+$null = T 'L9 死链' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match '死链') { Note '点名到死链目标' }
+Restore $cardRel
+
+Add-Content -LiteralPath (Join-Path $mMem 'maps\MOC-事故与写法.md') -Value '夹具：手改地图' -Encoding UTF8
+$null = T 'L10 索引过期' 1 { pwsh -NoProfile -File $mLint }
+if ($global:lastOut -match '索引过期') { Note '命中「索引过期」' }
+Copy-Item -LiteralPath (Join-Path $Repo 'memory\maps\MOC-事故与写法.md') -Destination (Join-Path $mMem 'maps\MOC-事故与写法.md') -Force
 
 # ---- S16 ----
 Add-Content -LiteralPath (Join-Path $mir 'run.ps1') -Value '#' -Encoding UTF8
@@ -103,40 +226,23 @@ $null = T 'S16 改坏run.ps1' 1 { pwsh -NoProfile -File (Join-Path $mir 'run.ps1
 if ($global:lastOut -match '哈希清单不符（S16）') { Note '精确点名到件' }
 Restore 'run.ps1'
 
-# ---- search 参数 ----
+# ---- search ----
 $null = T 'Q1 -Since 未来→无命中' 1 { pwsh -NoProfile -File $mSearch -Query '哈希' -Since '2026-12-31' }
 $null = T 'Q2 多词 AND 半命中→无' 1 { pwsh -NoProfile -File $mSearch -Query '中文路径 不存在的词' }
-# 查询词从核里现取（核条目会变，写死「哈希」会随核瘦身失效）：取第一条核结论里的头两个字
-$coreProbe = ($dup -replace '^-\s\d{4}-\d{2}-\d{2}\s\[\S+\]\s', '')
-$coreProbe = [regex]::Match($coreProbe, '[\u4e00-\u9fa5]{2,4}').Value
-$null = T 'Q3 -CoreOnly 只返核' 0 { pwsh -NoProfile -File $mSearch -Query $coreProbe -CoreOnly -Max 3 }
-$bad = ($global:lastOut -split "`n" | Where-Object { $_ -match '^\[卷\]|^\[索引\]' }).Count
-Note "-CoreOnly 卷/索引行数=$bad（应 0）"
-$null = T 'Q4 -Max 0 拒绝' 2 { pwsh -NoProfile -File $mSearch -Query '哈希' -Max 0 }
-$null = T 'Q5 -Raw 给原文块' 0 { pwsh -NoProfile -File $mSearch -Query 'e33' -Raw -Max 1 }
-Note "-Raw 首条是块=$($global:lastOut -match '### e33')"
-$null = T 'Q6 -Status 词表外拒绝' 2 { pwsh -NoProfile -File $mSearch -Query '记忆' -Status '有效' }
-$null = T 'Q7 -Topic 对核也生效' 0 { pwsh -NoProfile -File $mSearch -Query '哈希' -Topic 副本 -Max 1 }
+$null = T 'Q3 -Max 0 拒绝' 2 { pwsh -NoProfile -File $mSearch -Query '哈希' -Max 0 }
+$null = T 'Q4 空 Query 拒绝' 2 { pwsh -NoProfile -File $mSearch }
+$null = T 'Q5 -Status 词表外拒绝' 2 { pwsh -NoProfile -File $mSearch -Query '记忆' -Status '有效' }
+$null = T 'Q6 -Raw 给整卡' 0 { pwsh -NoProfile -File $mSearch -Query 'e33' -Raw -Max 1 }
+if ($global:lastOut -match 'card_id: e33') { Note '-Raw 打的是 e33 这张卡' }
+$null = T 'Q7 -Topic 收窄命中' 0 { pwsh -NoProfile -File $mSearch -Query '哈希' -Topic 副本 -Max 1 }
 $null = T 'Q8 -Topic 不匹配→无命中' 1 { pwsh -NoProfile -File $mSearch -Query '哈希' -Topic 事故 }
-$null = T 'Q9 空 Query 拒绝' 2 { pwsh -NoProfile -File $mSearch }
-
-# ---- 已被取代：垫底 + 可筛 ----
-Add-Content -LiteralPath $vol03 -Encoding UTF8 -Value @'
-
-### e99 · 旧口径：闸只看放行闸（测试夹具）
-- 日期：2026-12-11　状态：已被取代　主题：闸门
-- 关键词：闸门/旧口径/夹具
-- 结论：旧口径只看 release，现由 gates 四布尔取代
-- 原文：测试夹具，非真实记录
-'@
-Add-Content -LiteralPath $core -Encoding UTF8 -Value '- 2026-12-11 [已被取代] 旧口径只看放行闸 → 03#e99'
-$null = T 'Q10 已被取代垫底' 0 { pwsh -NoProfile -File $mSearch -Query '闸' -Max 3 }
-$first = (($global:lastOut -split "`n") | Where-Object { $_ -match '^\[核\]|^\[卷\]' } | Select-Object -First 1)
-Note "首条=$first（不应是 e99）"
-$null = T 'Q11 -Status 已被取代 可筛' 0 { pwsh -NoProfile -File $mSearch -Query '闸' -Status '已被取代' -Max 5 }
-Note "只回旧口径=$($global:lastOut -notmatch 'e26')"
-Restore 'memory\MEMORY.md'
-Copy-Item -LiteralPath (Join-Path $Repo 'memory\archive\2026-12\03-路由与闸门.md') -Destination $vol03 -Force
+$null = T 'Q9 旧写法 05#e56 仍可直取' 0 { pwsh -NoProfile -File $mSearch -Query '05#e56' -Max 1 }
+Note (($global:lastOut -split "`n") | Where-Object { $_ -match '^\[e56\]' } | Select-Object -First 1)
+$null = T 'Q10 -CoreOnly 只回核' 0 { pwsh -NoProfile -File $mSearch -Query '哈希' -CoreOnly -Max 3 }
+$bad = ($global:lastOut -split "`n" | Where-Object { $_ -match '^\[e\d+\]' }).Count
+Note "-CoreOnly 卡片行数=$bad（应 0）"
+$null = T 'Q11 已被取代可筛' 0 { pwsh -NoProfile -File $mSearch -Query '记忆' -Status '已被取代' -Max 5 }
+Note "命中里是否含 e42=$($global:lastOut -match '\[e42\]')"
 
 # ---- 派单闸 ----
 $d = Join-Path $mir 'dispatch.ps1'
@@ -147,7 +253,7 @@ $bad2 = Join-Path $mir '_neg_nogates.json'
 $good = Join-Path $mir '_neg_ok.json'
 '{"status":"ok","output":"闸 没开","evidence_paths":[],"need_from":"","next":"","done":false,"gates":{"plan":false,"entry":true,"work":true,"release":false}}' | Set-Content -LiteralPath $bad1 -Encoding UTF8
 '{"status":"ok","output":"闸 缺键","evidence_paths":[],"need_from":"","next":"","done":false}' | Set-Content -LiteralPath $bad2 -Encoding UTF8
-'{"status":"ok","output":"闸 方案✔ 接手✔ 动工✔ 放行✔","evidence_paths":[],"need_from":"","next":"builder","done":false,"memory":"04#e41","gates":{"plan":true,"entry":true,"work":true,"release":false}}' | Set-Content -LiteralPath $good -Encoding UTF8
+'{"status":"ok","output":"闸 方案✔ 接手✔ 动工✔ 放行✔","evidence_paths":[],"need_from":"","next":"builder","done":false,"memory":"e41","gates":{"plan":true,"entry":true,"work":true,"release":false}}' | Set-Content -LiteralPath $good -Encoding UTF8
 $null = T 'D3 plan=false→打回' 2 { pwsh -NoProfile -File $d submit latest $bad1 }
 Note (($global:lastOut -split "`n") | Select-Object -First 1)
 $null = T 'D4 缺 gates→打回' 2 { pwsh -NoProfile -File $d submit latest $bad2 }
@@ -155,7 +261,7 @@ Note (($global:lastOut -split "`n") | Select-Object -First 1)
 $null = T 'D5 合法回执→推进' 0 { pwsh -NoProfile -File $d submit latest $good }
 Note (($global:lastOut -split "`n") | Where-Object { $_ -match '已派单|下一步' } | Select-Object -First 1)
 
-# ---- 记忆回写闸（2026-12-12）：回执必须交代 memory，release 只认真锚点 ----
+# ---- 记忆回写闸：回执必须交代 memory，release 只认真锚点 ----
 $bad3 = Join-Path $mir '_neg_nomemory.json'
 $bad4 = Join-Path $mir '_neg_fakeanchor.json'
 $bad5 = Join-Path $mir '_neg_emptymemory.json'
@@ -164,7 +270,7 @@ $skip = Join-Path $mir '_neg_skipok.json'
 $gAll = '"gates":{"plan":true,"entry":true,"work":true,"release":true}'
 $gNoRel = '"gates":{"plan":true,"entry":true,"work":true,"release":false}'
 '{"status":"ok","output":"闸 缺 memory","evidence_paths":[],"need_from":"","next":"","done":false,' + $gAll + '}' | Set-Content -LiteralPath $bad3 -Encoding UTF8
-'{"status":"ok","output":"闸 假锚点","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"04#e98",' + $gAll + '}' | Set-Content -LiteralPath $bad4 -Encoding UTF8
+'{"status":"ok","output":"闸 假锚点","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"e998",' + $gAll + '}' | Set-Content -LiteralPath $bad4 -Encoding UTF8
 '{"status":"ok","output":"闸 空 memory","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"",' + $gAll + '}' | Set-Content -LiteralPath $bad5 -Encoding UTF8
 '{"status":"ok","output":"闸 无需+release","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"无需：纯阅读核对没产生新结论",' + $gAll + '}' | Set-Content -LiteralPath $bad6 -Encoding UTF8
 '{"status":"ok","output":"闸 无需不 release","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"无需：纯阅读核对没产生新结论",' + $gNoRel + '}' | Set-Content -LiteralPath $skip -Encoding UTF8

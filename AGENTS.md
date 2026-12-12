@@ -46,12 +46,12 @@
 2. 动手前跑 `pwsh -NoProfile -File .\run.ps1`，退出码 ≠ 0 立即停并报缺件。
 3. 交付给三件：产物路径 + 验收命令 + 退出码。**看退出码，不看 stdout 里有没有「✔」**。
 4. 判出车道后读 `agents/<角色>.md`，回执 `role` 与所读卡面一致。
-5. 收尾三件：产物 → 证据（可打开路径）→ 回写 `memory/MEMORY.md`（事实或决策段，带日期）。
+5. 收尾三件：产物 → 证据（可打开路径）→ 回写记忆（写一张卡 `memory\cards\<年>-<月>\`，核 `memory\home.md` 加一行指针，带日期）。
 6. 动 `control/copies.json` 的 `mustMatch` 里任一件（含 `run.ps1` 自己）后：先 `run.ps1 -UpdateHash` 重登记，再同步、再 push；`run.ps1` 会以退出码 1 拦住「清单过期」和「几处一起改错」。
 
 ## 常驻硬禁（从记忆核提炼，随本文件注入，不必先查再照做）
 
-> 这五条是「忘了就会出事」里最硬的，代价最高、也最容易被表面任务盖住。列在这里是为了不依赖检索命中；核里保留完整锚点，要背景去 `memory\archive\`。
+> 这五条是「忘了就会出事」里最硬的，代价最高、也最容易被表面任务盖住。列在这里是为了不依赖检索命中；核里保留完整锚点，要背景去 `memory\cards\`。
 
 1. **护栏可能根本没在跑。** 仓库不自带运行时，宿主没接线时 `control/guard/*` 一行都不执行——别因为「脚本里写了拦截」就认为越界会被拦住。
 2. **建仓须先问人。** GitHub、本机 Gitea 都算；没同意只能往已有仓里加，不许新开。
@@ -100,12 +100,12 @@
 所有角色返回同一形状（六字段齐，外加 `memory` 与 `gates` 两个必填项）：
 
 ```json
-{"status":"ok|need_input|blocked|fail","output":"","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"05#e56","gates":{"plan":true,"entry":true,"work":true,"release":true}}
+{"status":"ok|need_input|blocked|fail","output":"","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"e56","gates":{"plan":true,"entry":true,"work":true,"release":true}}
 ```
 
 `reviewer` 额外带 `verdict`（`pass|fail`）与 `score`（0-100）。
 `gates` 是六字段之外的第七个必填项，四布尔：`plan` 方案闸 / `entry` 接手闸 / `work` 动工闸 / `release` 放行闸。
-`memory` 是第八个必填项：写了记忆就给锚点（如 `05#e56`，`submit` 会核这个锚点真实存在）；判定不必写就写 `无需：理由`（≥6 字）。**`release=true` 或 `done=true` 只认真锚点**——没交代记忆不给放行。
+`memory` 是第八个必填项：写了记忆就给卡片 id（如 `e56`；旧写法 `05#e56` 仍认，`submit` 会去 `memory\cards` 核这张卡真实存在）；判定不必写就写 `无需：理由`（≥6 字）。**`release=true` 或 `done=true` 只认真锚点**——没交代记忆不给放行。
 `done` 只有 `router` 能在 `reviewer` pass 之后置真；三条判据同时满足才算 done：**产物存在 + reviewer pass + evidence 路径能打开**。
 
 ## 命令
@@ -130,15 +130,17 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 
 | 层 | 位置 | 硬上限 | 谁写 |
 |---|---|---|---|
-| 核 | `memory/MEMORY.md` | **≤ 3.5 KB / ≤ 30 条 / 单条 ≤ 70 字**（含 `- 日期 [状态] 结论 → 卷#eN` 整行；每轮常驻） | 只写「本文件 / `RULES.md` / 角色卡里没有、且不知道就会做错」的结论；**抄已有规则进核＝第二份真相，禁止**，形状 `- 日期 [状态] 结论 → 卷#eN` |
-| 卷 | `memory/archive/<年>-<月>/<序号>-<主题>.md` | **单卷 ≤ 12 KB**（超了就按主题拆） | 条目原文一字不改；块头五行机读（日期/状态/主题/关键词/结论） |
-| 索引 | `memory/archive/INDEX.md` | **≤ 1 KB**，且「索引 + 最重卷 ≤ 12 KB」 | 加了卷才加一行 |
+| 核 | `memory/home.md` | **≤ 3.5 KB / ≤ 30 条 / 单条 ≤ 70 字**（含 `- 日期 [状态] 结论 → eN` 整行；每轮常驻） | 只写「本文件 / `RULES.md` / 角色卡里没有、且不知道就会做错」的结论；**抄已有规则进核＝第二份真相，禁止**，形状 `- 日期 [状态] 结论 → eN` |
+| 卡 | `memory/cards/<年>-<月>/<语义短标题>.md` | **单卡 ≤ 4 KB**（一张卡只讲一件事） | 一张卡一件事：frontmatter 13 字段 + `## 一句话 / ## 要点 / ## 判据 / ## 行为锚点 / ## 关联`，`eN` 降级为 `card_id` 与 alias |
+| 索引 | `memory/_index.md` | **≤ 1 KB**，且「索引 + 最重卡 ≤ 12 KB」 | 生成物，跑 `tools\build-memory-index.ps1`，别手改 |
+| 地图 | `memory/maps/MOC-<主题组>.md` | **单页 ≤ 4 KB** | 生成物，6 个 MOC 组，Obsidian 里点得开 |
 | 私有 | `memory/<角色>/` | 不设限 | 只有本人 |
 | 流水 | `logs/` | 不设限，只追加 | 审计，不改不删 |
 
-- **记忆是单点真源（2026-12-12）**：真源在 `<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo\memory`（声明在 `control/copies.json` 的 `memoryRoot`），其余三份副本的 `memory\` 是 junction 指向它。**在哪个副本写记忆都是写那一份**。`memory\MEMORY.md` 已移出 mustMatch —— 留在这儿会被 S15 逼着四处哈希一致，等于把「四份各一份记忆」请回来。
-- 写核口径、条目形状、主题词表、谁来搬：**只看 `memory/README.md`**（第二份真相必然漂移，这里不重复）。
-- 找记忆走 `pwsh memory\search-memory.ps1 -Query "…"`：先核、再索引、再卷，命中也只回锚点 + 结论一行；要原文才加 `-Raw`。**禁止 cat 整卷。**
+- **记忆是「一卡一条」的库内 LLM Wiki 形态（2026-12-12）**：`archive` 卷已退役，原来的 `NN#eN` 变成卡上的 alias；`memory\MEMORY.md` 改名 `memory\home.md`。
+- **记忆是单点真源（2026-12-12）**：真源在 `<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo\memory`（声明在 `control/copies.json` 的 `memoryRoot`），其余三份副本的 `memory\` 是 junction 指向它。**在哪个副本写记忆都是写那一份**。`memory\` 整组不进 mustMatch、也不进同步面 —— 否则会被 S15 逼着四处哈希一致，等于把「四份各一份记忆」请回来。
+- 写卡口径、文件名规则、字段与段、主题词表、谁来搬：**只看 `memory/README.md`**（第二份真相必然漂移，这里不重复）。
+- 找记忆走 `pwsh memory\search-memory.ps1 -Query "…"`：先核、再索引、再卡，命中也只回 id + 结论一行；要原文才加 `-Raw`。**禁止整目录读。**
 - 体检走 `pwsh memory\lint-memory.ps1`，`run.ps1` 已接入（任一红线不过 exit 1）。
 - 本次目标、待办写 `memory/<角色>/` 或 `work/`：**核是结论层，不放待办**。
 
@@ -157,6 +159,8 @@ node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不�
 > 某条的口径后来被改了，在**原条目末尾**加一个 `〔已被 MM-DD 取代：…〕` 标记，指向取代它的那条，
 > 不去改旧文字——旧记录本身就是「当时是什么口径」的证据，抹掉就没法追溯了。
 > 判当前口径看**标记指向的新条目**，不看带标记的旧条目。
+
+- 2026-12-12 记忆升级成库内 LLM Wiki 形态（一卡一条）：`memory\archive\` 卷退役，改为 `memory\cards\<年>-<月>\<语义短标题>.md` 一张卡一件事 —— frontmatter 13 字段（`type/status/created/updated/title/project/project_key/topic/card_id/tags/aliases/keywords/origin`）+ 五段（`一句话/要点/判据/行为锚点/关联`），关联段全是 `[[wikilink]]`，Obsidian 里点得开。**文件名走语义名（C 方案）**，`eN` 降级为 `card_id` 与 alias，旧锚点 `NN#eN` 也进 alias，所以老回执不会突然失效。核 `MEMORY.md` → `home.md`，29 条锚点统一写 `eN`。新增 `tools\migrate-memory-to-wiki.ps1`（迁移器，带 slug 清洗与重名追加）与 `tools\build-memory-index.ps1`（生成 `_index.md` + 6 页 MOC，`-Check` 供 lint 查新鲜度）。`lint-memory.ps1` 整份重写：核 3.5 KB/30 条/70 字 + 单卡 ≤4 KB + `_index` ≤1 KB + 地图单页 ≤4 KB + 索引+最重卡 ≤12 KB、13 字段、必填段非空、`card_id`/文件名/alias 三者唯一、`superseded` 必须带可解析的 `superseded_by`、`[[链接]]` 不得死链、卡内禁本机路径形状。`search-memory.ps1` 整份重写（保留全部开关，新增 `e56`/`05#e56` 直取单卡）。`dispatch.ps1` 的 memory 锚点校验从「去 `memory\archive` 找卷里的 `### eN`」改成「去 `memory\cards` 找 `card_id: eN`」，两种写法都认。`tools\test-memory.ps1` 按卡片世界重写为 32 例（去掉了卷缺字段那类，新增单卡超体积/缺字段/缺段/alias 重复/本机路径/superseded 缺指向/死链/索引过期）。踩坑三条：① 迁移器首版 slug 没清洗 `<`，写盘直接报「文件名语法不正确」，写了半批才炸；② lint 的段非空判断写 `\s*\S`，空段后面紧跟 `## 标题` 时会被那个 `#` 满足，负例 L5 才抓到，改成截到下一个 `## ` 再判空；③ `[IO.File]` 与 `Set-Content` 混用会把 CRLF/LF 记混，用 `$env:TEMP` 长度切 `FullName` 取相对路径也不行（TEMP 可能是 8.3 短路径）。验收：`lint-memory.ps1` exit 0（核 29 条 3.04 KB / 卡 59 张最重 3.59 KB / 索引 0.42 KB / 地图 6 页）、`test-recall.ps1` 28 pass（2 skip）、`test-memory.ps1` 32/32。
 
 - 2026-12-12 维护 skill 的清单同步改（第二份真相）：改完真源才想起 `tools\dsh-dispatch-maintain\config\project.json` 是 `control\copies.json` 的**第二份真相** —— 它 mustMatch 还写 12 件（含 `memory\MEMORY.md`）、docs 还列 11 条 `memory\*`，全是过期的。危险不在报错，在**假绿**：`status.ps1` 拿自己那份过期清单去比，报「12/12 一致 → 结论 OK」，实际什么也没检到；而 `sync.ps1` 按这份清单同步，会**往 junction 里的文件写**（= 写真源自己），在真源里堆 `.bak` 垃圾。修法：`project.json` 的 mustMatch 去 `memory\MEMORY.md`（12→11）、docs 去全部 `memory\*`（17→6，记忆目录是 junction，同步过去等于自己覆盖自己）、neverTouch 加 `memory\`、加 `memoryRoot` 字段；`SKILL.md` 第 29 行**抄了一份 mustMatch 件名清单**（正是本文件禁止的「第二份真相」，而且抄的正是过期那份）改成只指向 `control\copies.json`，不抄件名不抄份数。同步到可加载副本走 `repo\tools\sync-maintain-skill.ps1 -Apply`（单向，带「副本更新」闸）。验收：正本 vs 副本 6 文件全 SAME；`status.ps1` → mustMatch 11/11 一致（四份）、docs 6 份 × 四处在位、exit 0；`sync.ps1` 预演 → 51 处全 noop、0 个 memory 条目。
 

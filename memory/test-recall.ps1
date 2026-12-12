@@ -66,7 +66,7 @@ foreach ($c in $cases) {
     $verdict = if ($out -match "\[$a\]" -or $out -match "\[核→$a\]") { 'pass' } else { 'fail' }
   }
   # 实际命中的锚点，供失败时一眼看是错配还是查空
-  $got = @([regex]::Matches($out, '\[(核→)?(\d{2}#e\d+)\]') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value }) | Select-Object -First 3
+  $got = @([regex]::Matches($out, '\[(核→)?((?:\d{2}#)?e\d+)\]') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value }) | Select-Object -First 3
   $rows += [pscustomobject]@{
     No = $c.No; Expect = $c.Expect; Verdict = $verdict
     Got = $(if ($got) { $got -join ',' } else { '（查空）' })

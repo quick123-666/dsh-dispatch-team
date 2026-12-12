@@ -4,7 +4,7 @@
 #       pwsh -NoProfile -File .\run.ps1 -Recall   # 记忆召回回归：跑 memory\questions.md 全表(30 条)
 # 2026-12-12 起每次跑都留痕：往 logs\sessions.jsonl 落一行（含 conv_id / host），同一会话 2 分钟内重复只记一行
 # 2026-12-11 起体检多一项：记忆检索必须可用，且给了 -Task 就当场把命中结论打出来
-#   （核瘦身成指针后，结论都在卷里；不在这里拦一道，「忘了查」就没人兜）
+#   （核瘦身成指针后，结论都在卡里；不在这里拦一道，「忘了查」就没人兜）
 param(
     [switch]$Quiet,
     [switch]$UpdateHash,
@@ -45,11 +45,11 @@ function Write-RunTrace {
                 } catch { }
             }
         }
-        $memFile = Join-Path $root 'memory\MEMORY.md'
+        $memFile = Join-Path $root 'memory\home.md'
         $memAge = -1
         if (Test-Path $memFile) { $memAge = [int]((Get-Date) - (Get-Item $memFile).LastWriteTime).TotalMinutes }
         $newest = ''
-        $arch = Join-Path $root 'memory\archive'
+        $arch = Join-Path $root 'memory\cards'
         if (Test-Path $arch) {
             $f = Get-ChildItem $arch -Recurse -File -Filter *.md | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($f) { $newest = $f.LastWriteTime.ToString('yyyy-MM-dd HH:mm') }
@@ -91,11 +91,11 @@ $required = @(
     'control\guard\pre-tool-use.ps1',
     'control\guard\post-tool-use.ps1',
     'control\guard\stop.ps1',
-    'memory\MEMORY.md',
+    'memory\home.md',
     'memory\README.md',
     'memory\lint-memory.ps1',
     'memory\search-memory.ps1',
-    'memory\archive\INDEX.md',
+    'memory\_index.md',
     'AGENTS.md',
     'control\copies.json'
 )
@@ -191,17 +191,17 @@ if ($cfg -and $cfg.mustMatch) {
     }
 }
 
-# 记忆体检（M1）：核 / 卷 / 索引四条红线 + 块头字段 + 锚点可解析
+# 记忆体检（M1）：核 / 卡 / 索引 / 地图红线 + 块头字段 + 锚点可解析
 $memCheck = '（跳过：无 memory\lint-memory.ps1）'
 $memLint = Join-Path $root 'memory\lint-memory.ps1'
 if (Test-Path -LiteralPath $memLint) {
     $memOut = & pwsh -NoProfile -File $memLint 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Output ($memOut -join "`n")
-        Write-Output '记忆体检不过（M1）：核超 3.5 KB 就降级进卷，卷超 12 KB 就按主题拆——口径见 memory\README.md'
+        Write-Output '记忆体检不过（M1）：核超 3.5 KB 就把结论挪进卡，单卡超 4 KB 就按主题拆卡——口径见 memory\README.md'
         exit 1
     }
-    $memCheck = '记忆体检通过（核/卷/索引四项红线）'
+    $memCheck = '记忆体检通过（核/卡/索引红线）'
 }
 
 # 记忆检索可用性（M2，2026-12-11）：核只剩指针，检索就是取用记忆的唯一通道。
@@ -228,7 +228,7 @@ if (Test-Path -LiteralPath $search) {
     }
 }
 
-# 记忆召回回归（2026-12-12）：改了 search-memory.ps1 的分词/打分/门槛，或给卷条目改了关键词，就跑这一条。
+# 记忆召回回归（2026-12-12）：改了 search-memory.ps1 的分词/打分/门槛，或给卡改了关键词，就跑这一条。
 # 为什么放这里：漏检是静默失败（查了、没报错、但没命中），不进体检入口就没人跑。
 if ($Recall) {
     $recallScript = Join-Path $root 'memory\test-recall.ps1'

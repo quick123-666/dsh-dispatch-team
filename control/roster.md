@@ -11,6 +11,6 @@
 ## 规则
 
 - 一个产物只有一个 owner；跨角色只能"申请输入"，不能"移交责任"。
-- 每个 agent 只读写自己的命名空间 + `_shared`（即 `memory/MEMORY.md`）。
+- 每个 agent 只读写自己的命名空间 + `_shared`（即 `memory/home.md` 的核 + `memory/cards/` 的卡）。
 - 新增 agent 必须同时：写 `agents/<name>.md`、在 `control/routing.md` 加一行、在 roster 加一行、建命名空间。
   四件缺一件，就等于加了个没人派的幽灵。

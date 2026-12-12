@@ -18,7 +18,7 @@ if (Test-Path $routing) {
     Write-Output "路由表：$rows 条车道；兜底=planner；回环上限=3"
 }
 
-$mem = Join-Path $root 'memory\MEMORY.md'
+$mem = Join-Path $root 'memory\home.md'
 if (Test-Path $mem) {
     $text = Get-Content $mem -Raw -Encoding UTF8
     $m = [regex]::Match($text, '(?ms)^## 当前目标\s*(.*?)^## ')

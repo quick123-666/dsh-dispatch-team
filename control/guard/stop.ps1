@@ -44,12 +44,12 @@ try {
         $calls = (Get-Content -LiteralPath $tl -Encoding UTF8 | Where-Object { $_ -match '"ts":' }).Count
     }
 
-    $mem = Join-Path $root 'memory\MEMORY.md'
+    $mem = Join-Path $root 'memory\home.md'
     $memAge = -1
     if (Test-Path -LiteralPath $mem) { $memAge = [int]((Get-Date) - (Get-Item -LiteralPath $mem).LastWriteTime).TotalMinutes }
 
     $volNewest = ''
-    $arc = Join-Path $root 'memory\archive'
+    $arc = Join-Path $root 'memory\cards'
     if (Test-Path -LiteralPath $arc) {
         $v = Get-ChildItem -LiteralPath $arc -Recurse -File -Filter '*.md' -ErrorAction SilentlyContinue |
              Where-Object { $_.Name -ne 'INDEX.md' -and $_.Name -notlike '*.bak-*' } |
@@ -71,8 +71,8 @@ try {
     Add-Content -LiteralPath $sess -Value ($rec | ConvertTo-Json -Compress) -Encoding UTF8
 
     if (-not $Quiet) {
-        Write-Output "收尾：工具调用 $calls 次；MEMORY.md 最后更新 $memAge 分钟前；最新卷改动 $volNewest。"
-        Write-Output "检查三件：产物是否落盘、evidence 路径是否可打开、要不要把新决策写回 memory（卷 + 核指针）。"
+        Write-Output "收尾：工具调用 $calls 次；核 home.md 最后更新 $memAge 分钟前；最新卷改动 $volNewest。"
+        Write-Output "检查三件：产物是否落盘、evidence 路径是否可打开、要不要把新决策写回 memory（一张新卡 + 核里一行指针）。"
         Write-Output "已记一笔：$sess"
     }
 } catch {

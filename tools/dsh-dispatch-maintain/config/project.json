@@ -58,7 +58,14 @@
     "docs\\踩坑-骨架与护栏.md",
     "docs\\AGENTS-历史与状态.md",
     "control\\hash-manifest.json",
-    "control\\guard\\stop.ps1"
+    "control\\guard\\stop.ps1",
+    "control\\guard\\session-start.ps1",
+    "control\\memory-model.md",
+    "control\\how-we-work.md",
+    "control\\roster.md",
+    "playbooks\\content.md",
+    "playbooks\\product.md",
+    "playbooks\\growth.md"
   ],
   "neverTouch": [
     "control\\write-scope.json",

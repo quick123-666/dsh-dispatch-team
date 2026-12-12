@@ -94,7 +94,8 @@ dsh-dispatch-team/
 ├── playbooks/             Fixed-flow plays: content / product / growth
 ├── dsh-plugin/            DSH host wiring plugin and verification scripts
 ├── docs/                  Wiring guide, history and state
-├── memory/MEMORY.md       Shared cross-session memory
+├── memory/home.md        Memory core (one line per conclusion)
+├── memory/cards/         One file per memory (LLM Wiki style)
 ├── logs/                  Routing, dispatch, handoff, tool, and session logs (append-only)
 └── work/                  Run workspaces (one directory per run, not committed)
 ```
