@@ -10,7 +10,7 @@ topic: 工具
 card_id: e45
 tags: [memory/工具, memory/2026-12]
 aliases: [e45, 05#e45, 哈希重登记改动单独提交，别占用调用者的 -Message]
-keywords: [push.ps1, 哈希重登记, 提交信息错位, 提交信息, 哈希清单, reset --soft]
+keywords: [push.ps1, 哈希重登记, 重登记, 提交信息错位, 提交信息, 哈希清单, reset --soft]
 origin: memory/archive/2026-12/07-记忆与账号.md#e45
 ---
 

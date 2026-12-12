@@ -8,9 +8,12 @@
   「索引 + 最重单页 ≤ 12 KB」是单次读入预算。
 
   检查项：
-  - 核：体积、条数、单条长度、行格式（`- 日期 [状态] 文字 → eN`）、锚点能在卡片里找到
+  - 核：体积、条数、单条长度、行格式（`- 日期 [状态] 文字 → eN`）、锚点能在卡片里找到、
+        锚点指向的卡必须是「生效」（核只放现行口径）
   - 卡：frontmatter 必填字段齐全；card_id / 文件名 / alias 三者各自唯一且互不冲突；单卡体积；
-        必填段非空（一句话 / 要点 / 行为锚点）；状态在词表内；superseded 必须带 superseded_by 且目标存在
+        必填段非空（一句话 / 要点 / 行为锚点）；状态在词表内；superseded 必须带 superseded_by 且目标存在；
+        同一标题不许出现两张（一个概念裂成多页）；文件名不许是 hash 形（要语义短名）
+  - 层级：按「被几张卡引用 + 存在多久」算出 常青 / 生效 / 草稿，只报告不判红 —— 手填的分级会僵死
   - 安全：卡内不许出现本机路径形状（用户名目录、鲸鱼卡仓库路径等）
   - 链接：`[[卡名]]` 必须指向存在的卡（日期链接 `[[2026-12-12]]` 不校验）
   - 索引：_index / maps 体积；索引与 maps 是否过期（调 tools\build-memory-index.ps1 -Check）
@@ -128,6 +131,7 @@ foreach ($f in $cardFiles) {
 
   $cards += [pscustomobject]@{
     Base = $f.BaseName; Id = $fm['card_id']; Topic = $fm['topic']; Status = $fm['status']
+    Title = $fm['title']; Created = $fm['created']
     Aliases = $aliases; SupersededBy = $fm['superseded_by']; Text = $text; KB = $kb
   }
 }
@@ -150,6 +154,19 @@ foreach ($c in $cards) {
 foreach ($id in $anchorIds) {
   if (-not ($cards | Where-Object { $_.Id -eq $id })) { $problems.Add("核锚点指向不存在的卡：$id") }
 }
+
+# 核只放现行口径：指向 superseded / 仅历史 的条目必须换锚点或删（2026-12-12 加）
+foreach ($id in $anchorIds) {
+  $cc = $cards | Where-Object { $_.Id -eq $id } | Select-Object -First 1
+  if ($cc -and $cc.Status -ne '生效') { $problems.Add("核条目指向非生效卡（$($cc.Status)）：$id → $($cc.Base) —— 核只放现行口径") }
+}
+
+# 同标题多页：一个概念裂成多页（wiki 母版的老毛病），必须合并成一张
+$dupTitles = @($cards | Where-Object Title | Group-Object Title | Where-Object { $_.Count -gt 1 })
+foreach ($d in $dupTitles) { $problems.Add("同标题多页（应合并）：$($d.Name) 有 $($d.Count) 张") }
+
+# 文件名不许是 hash 形（母版那种 kb-self-growth-src-004e8cbb.md）：语义短名是硬规矩，改名也要过这条
+foreach ($c in $cards) { if ($c.Base -match '[0-9a-f]{6,}$') { $problems.Add("文件名是 hash 形（应改语义短名）：$($c.Base)") } }
 
 # 核里同一锚点只能出现一次：两行指同一张卡说明该合并成一行（2026-12-12 全面测试抓到 e51 重复指向）
 $dupAnchors = @($anchorIds | Group-Object | Where-Object { $_.Count -gt 1 })
@@ -175,6 +192,29 @@ foreach ($c in $cards) {
       $problems.Add("死链：[[" + $t + "]]（在 $($c.Base)）")
     }
   }
+}
+
+# ---- 2.5 层级（晋级判据，2026-12-12 加） ----
+# 三档由事实算、不靠人填（手填的分级一定会僵死在某一级）：
+#   常青 = 生效 + 被 ≥2 张卡引用 + 存在 ≥14 天；草稿 = 生效 + <7 天且零引用；其余算生效。
+$refCount = @{}
+foreach ($c in $cards) {
+  foreach ($m in [regex]::Matches($c.Text, '\[\[([^\]\|#]+)')) {
+    $t = $m.Groups[1].Value.Trim()
+    if ($t -match '^\d{4}-\d{2}-\d{2}$' -or $t -eq $c.Base) { continue }
+    if ($refCount.ContainsKey($t)) { $refCount[$t]++ } else { $refCount[$t] = 1 }
+  }
+}
+$tiers = @{ '常青' = 0; '生效' = 0; '草稿' = 0 }
+$nowDate = Get-Date
+foreach ($c in $cards) {
+  if ($c.Status -ne '生效') { continue }
+  $refs = 0; if ($refCount.ContainsKey($c.Base)) { $refs = $refCount[$c.Base] }
+  $age = 999
+  if ($c.Created) { try { $age = ($nowDate - [datetime]::ParseExact($c.Created, 'yyyy-MM-dd', $null)).Days } catch { } }
+  if ($refs -ge 2 -and $age -ge 14) { $tiers['常青']++ }
+  elseif ($age -lt 7 -and $refs -eq 0) { $tiers['草稿']++ }
+  else { $tiers['生效']++ }
 }
 
 # ---- 3. 索引与地图 ----
@@ -207,6 +247,7 @@ $summary = [pscustomobject]@{
   核 = ('{0} 条  {1:N2} KB  (≤ {2} KB / ≤ {3} 条)' -f $entries.Count, $coreKB, $CoreMaxKB, $CoreMaxEntries)
   卡 = ('{0} 张  最重 {1:N2} KB  (≤ {2} KB)' -f $cards.Count, ($cards | Measure-Object KB -Maximum).Maximum, $CardMaxKB)
   索引 = ('{0:N2} KB + 最重 {1:N2} KB = {2:N2} KB  (≤ {3} KB)' -f $idxKB, $heaviest, $readTotal, $ReadBudgetKB)
+  层级 = ('常青 {0} / 生效 {1} / 草稿 {2}' -f $tiers['常青'], $tiers['生效'], $tiers['草稿'])
   地图 = ('{0} 页' -f $(if (Test-Path -LiteralPath $mapsDir) { (Get-ChildItem -LiteralPath $mapsDir -File -Filter '*.md').Count } else { 0 }))
   问题 = $problems
 }
@@ -218,6 +259,7 @@ if ($Json) {
   "  核      $($summary.核)"
   "  卡      $($summary.卡)"
   "  索引    $($summary.索引)"
+  "  层级    $($summary.层级)"
   "  地图    $($summary.地图)"
   if ($problems.Count -gt 0) {
     ''

@@ -10,7 +10,7 @@ topic: 副本
 card_id: e47
 tags: [memory/副本, memory/2026-12]
 aliases: [e47, 01#e47, neverTouch 两件 sync 不管，改要四处手改]
-keywords: [neverTouch, copies.json, write-scope.json, 四处手改, mustMatch 件数]
+keywords: [neverTouch, copies.json, write-scope.json, 四处手改, mustMatch 件数, 同步不管, 手动改]
 origin: memory/archive/2026-12/07-记忆与账号.md#e47
 ---
 

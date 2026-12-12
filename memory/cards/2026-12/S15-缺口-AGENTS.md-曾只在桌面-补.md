@@ -10,7 +10,7 @@ topic: 副本
 card_id: e20
 tags: [memory/副本, memory/2026-12]
 aliases: [e20, 04#e20, S15 缺口：AGENTS.md 曾只在桌面，补 copies.json + 校验]
-keywords: [S15, 副本, 哈希, AGENTS]
+keywords: [S15, 只看桌面, AGENTS 补齐, 副本缺口]
 origin: memory/archive/2026-12/07-记忆与账号.md#e20
 ---
 

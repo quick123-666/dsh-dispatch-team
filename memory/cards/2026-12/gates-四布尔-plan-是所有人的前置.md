@@ -10,7 +10,7 @@ topic: 闸门
 card_id: e39
 tags: [memory/闸门, memory/2026-12]
 aliases: [e39, 03#e39, gates 四布尔，plan 是所有人的前置]
-keywords: [gates, 四布尔, plan]
+keywords: [gates, 四布尔, plan, 开关, 回执字段]
 origin: memory/archive/2026-12/07-记忆与账号.md#e39
 ---
 

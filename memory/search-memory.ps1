@@ -9,6 +9,9 @@
   - -CoreOnly：只查 home.md 的常驻结论行（快，用于「这规矩是什么」这类问题）
   - -Digest：不切词，改用卡自报的 keywords 打分（OR 语义、恒 exit 0），专供一整句任务描述，派单与体检用它
   - 命中输出 `[e56] 卡标题`；`-Raw` 才打印整张卡
+  - 排序（2026-12-12 落地）：生效在前、仅历史次之、已被取代一律垫底；同层按「分数 + 引用加成」排，
+    同分新卡优先。引用数 = 被几张卡 `[[链接]]` 指向，进核再 +1 —— 这就是「晋级」在检索侧的体现：
+    被反复引用的卡越查越靠前，被取代的卡再像也不抢答。
 
   锚点兼容：`e56`（卡 id）、`05#e56`（旧卷号写法，现在是 alias）都能命中同一张卡。
 
@@ -99,10 +102,33 @@ foreach ($f in (Get-ChildItem -LiteralPath $cardsRoot -Recurse -File -Filter '*.
   $cards += [pscustomobject]@{
     Id = $fm['card_id']; Base = $f.BaseName; Path = $f.FullName
     Title = $fm['title']; Topic = $fm['topic']; Status = $fm['status']; Date = $fm['created']
-    Aliases = $aliases; Keywords = $keywords; Body = $body
+    Aliases = $aliases; Keywords = $keywords; Body = $body; Refs = 0; InCore = $false
     Text = (($fm['title']) + ' ' + ($aliases -join ' ') + ' ' + ($keywords -join ' ') + ' ' + $body)
   }
 }
+
+# ---- 引用数与核引用：晋级判据的机械口径（2026-12-12） ----
+# 层级不手填，按事实算：被几张卡 [[链接]] 引用 + 是否进核 + 存在多久。手填的分级一定会僵在某一级。
+$refCount = @{}
+foreach ($c in $cards) {
+  foreach ($m in [regex]::Matches($c.Body, '\[\[([^\]\|#]+)')) {
+    $t = $m.Groups[1].Value.Trim()
+    if ($t -match '^\d{4}-\d{2}-\d{2}$' -or $t -eq $c.Base) { continue }
+    if ($refCount.ContainsKey($t)) { $refCount[$t]++ } else { $refCount[$t] = 1 }
+  }
+}
+$coreIds = @()
+foreach ($ln in (Get-Content -LiteralPath $homePath -Encoding UTF8)) {
+  if ($ln -match '→\s(?:\d{2}#)?(e\d+)\s*$') { $coreIds += $Matches[1] }
+}
+foreach ($c in $cards) {
+  if ($refCount.ContainsKey($c.Base)) { $c.Refs = $refCount[$c.Base] }
+  if ($coreIds -contains $c.Id) { $c.InCore = $true }
+}
+
+# 排序口径（README「过滤口径」那条契约的实现）：状态分层在前，分数与引用加成在后，同分新卡优先。
+function Get-StatusRank($s) { if ($s -eq 'superseded') { return 2 } elseif ($s -eq '仅历史') { return 1 } else { return 0 } }
+function Get-PromoteBoost($c) { $b = 0; if ($c.InCore) { $b += 1 }; if ($c.Refs -ge 2) { $b += 1 }; return $b }
 
 # ---- 过滤 ----
 if ($Topic) { $cards = @($cards | Where-Object { $_.Topic -like "*$Topic*" }) }
@@ -148,7 +174,7 @@ if ($Digest) {
     foreach ($a in $c.Aliases) { if ($a -match '^e\d+$' -and $q.Contains($a.ToLower())) { $hit += $a } }
     if ($hit.Count -gt 0) { $scored += [pscustomobject]@{ Card = $c; Score = ($hit.Count * 10); Hit = $hit } }
   }
-  $scored = @($scored | Sort-Object Score -Descending | Select-Object -First $Max)
+  $scored = @($scored | Sort-Object @{Expression={Get-StatusRank $_.Card.Status}}, @{Expression={-($_.Score + (Get-PromoteBoost $_.Card))}}, @{Expression={$_.Card.Date}; Descending=$true} | Select-Object -First $Max)
   if ($scored.Count -eq 0) { "无足够相关条目"; exit 0 }
   "命中 $($scored.Count) 条，按相关度取前 $($scored.Count) 条"
   foreach ($s in $scored) {
@@ -191,7 +217,7 @@ foreach ($c in $cards) {
   if ($ok) { $scored += [pscustomobject]@{ Card = $c; Score = $score } }
 }
 
-$scored = @($scored | Sort-Object Score -Descending)
+$scored = @($scored | Sort-Object @{Expression={Get-StatusRank $_.Card.Status}}, @{Expression={-($_.Score + (Get-PromoteBoost $_.Card))}}, @{Expression={$_.Card.Date}; Descending=$true})
 if ($scored.Count -eq 0) { "无足够相关条目"; exit 1 }
 
 $take = @($scored | Select-Object -First $Max)

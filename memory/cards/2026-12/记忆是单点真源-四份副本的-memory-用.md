@@ -10,7 +10,7 @@ topic: 记忆
 card_id: e51
 tags: [memory/记忆, memory/2026-12]
 aliases: [e51, 07#e51, 记忆是单点真源，四份副本的 memory/ 用 junction 指向它]
-keywords: [记忆, 单点真源, junction, 联接, 副本, 四份, memoryRoot, 各写各的, 合并]
+keywords: [单点真源, junction, 联接, 四份, memoryRoot, 各写各的, 一份真源]
 origin: memory/archive/2026-12/07-记忆与账号.md#e51
 ---
 

@@ -10,7 +10,7 @@ topic: 记忆
 card_id: e61
 tags: [memory/记忆, memory/2026-12]
 aliases: [e61, 核瘦身汇总指针, 09#e61]
-keywords: [核瘦身, 汇总指针, 路由规则, routing.md, 规则本体, RULES.md, 证据路径, evidence, 评审, 95分, 打回, blocker, 快照, 留底, 改之前, 越界, 根外, 系统配置, 线上数据, 先问人, 先闸后做, 方案闸, 四道闸, gates, 四布尔, plan, release]
+keywords: [核瘦身, 汇总指针, 重复入核, 纪律不占核, 核条数]
 origin: 本次会议对话（2026-12-12 核条目合并）
 ---
 

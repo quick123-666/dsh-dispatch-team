@@ -10,7 +10,7 @@ topic: 路由
 card_id: e2
 tags: [memory/路由, memory/2026-12]
 aliases: [e2, 03#e2, 路由规则只住 control/routing.md]
-keywords: [路由, 唯一, 角色卡]
+keywords: [路由, 唯一, 角色卡, 车道规则, 规则住哪]
 origin: memory/archive/2026-12/07-记忆与账号.md#e2
 ---
 

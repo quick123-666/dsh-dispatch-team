@@ -10,7 +10,7 @@ topic: 工具
 card_id: e46
 tags: [memory/工具, memory/2026-12]
 aliases: [e46, 05#e46, GitHub 推送自动转 API 通道]
-keywords: [443, api.github.com, fallback, tree 核对, exit 3]
+keywords: [443, 连不上, 通道, api.github.com, fallback, tree 核对, exit 3]
 origin: memory/archive/2026-12/07-记忆与账号.md#e46
 ---
 
