@@ -56,7 +56,8 @@ param(
   [int]$Max = 5,
   [switch]$Raw,
   [switch]$CoreOnly,
-  [switch]$Digest
+  [switch]$Digest,
+  [switch]$Neighbors
 )
 
 $ErrorActionPreference = 'Stop'
@@ -131,6 +132,7 @@ function Get-StatusRank($s) { if ($s -eq 'superseded') { return 2 } elseif ($s -
 function Get-PromoteBoost($c) { $b = 0; if ($c.InCore) { $b += 1 }; if ($c.Refs -ge 2) { $b += 1 }; return $b }
 
 # ---- 过滤 ----
+$allCards = $cards
 if ($Topic) { $cards = @($cards | Where-Object { $_.Topic -like "*$Topic*" }) }
 if ($Since) { $cards = @($cards | Where-Object { $_.Date -ge $sinceDate }) }
 if ($Status) {
@@ -204,20 +206,84 @@ if ($tokens.Count -eq 1 -and $tokens[0] -match '^(?:\d{2}#)?(e\d+)$') {
   exit 0
 }
 
-foreach ($c in $cards) {
-  $ok = $true; $score = 0
-  foreach ($t in $tokens) {
-    $tl = $t.ToLower()
-    if ($c.Title.ToLower().Contains($tl)) { $score += 3 }
-    elseif (($c.Aliases -join ' ').ToLower().Contains($tl)) { $score += 3 }
-    elseif (($c.Keywords -join ' ').ToLower().Contains($tl)) { $score += 2 }
-    elseif ($c.Text.ToLower().Contains($tl)) { $score += 1 }
-    else { $ok = $false; break }
-  }
-  if ($ok) { $scored += [pscustomobject]@{ Card = $c; Score = $score } }
+# ---- 拆词：中文长句没有空格，整句当一个 token 必然查空（2026-12-12，借鉴 Schema-Mem 的 K_q=LLM(q)，这里做成确定性版本） ----
+function Split-QueryTerms([string]$q) {
+  $s = [regex]::Replace($q, '[，。？！、；：""''「」『』（）【】《》,\.\?!/\\|:;\(\)\[\]<>…—]', ' ')
+  $stops = @('怎么办', '怎么样', '为什么', '是什么', '是不是', '有没有', '能不能', '要不要', '会不会', '请问', '到底', '现在', '还是', '还有', '什么', '怎么', '为何', '如何', '哪些', '哪个', '可以', '我们', '他们', '这个', '那个', '然后', '因为', '所以', '但是', '如果', '就是', '已经', '需要', '应该', '时候', '东西', '问题', '情况', '关于', '对于', '以及', '或者', '而且', '不过', '其实', '真的', '老是', '一下', '的', '了', '吗', '呢', '吧', '啊', '呀', '我', '你', '他', '她', '它', '在', '有', '和', '与', '就', '都', '也', '还', '把', '被', '给', '让', '对', '这', '那', '会', '要', '能', '很', '太', '再', '又', '才', '只', '更', '最', '个', '们')
+  foreach ($w in $stops) { $s = $s.Replace($w, ' ') }
+  return @($s -split '\s+' | Where-Object { $_.Length -ge 2 })
 }
 
-$scored = @($scored | Sort-Object @{Expression={Get-StatusRank $_.Card.Status}}, @{Expression={-($_.Score + (Get-PromoteBoost $_.Card))}}, @{Expression={$_.Card.Date}; Descending=$true})
+# 字符二元组：拆词后仍可能切不开（如「关键词写得太泛」），用 2-gram 覆盖率兜底，治「整句查空」
+function Get-Bigrams([string]$s) {
+  $plain = [regex]::Replace($s.ToLower(), '[^\p{L}\p{N}]', '')
+  $bg = @()
+  for ($i = 0; $i -lt $plain.Length - 1; $i++) { $bg += $plain.Substring($i, 2) }
+  return @($bg | Select-Object -Unique)
+}
+
+# 单个词块打分：命中返回 3/2/1，未命中返回 0；长块用自身 2-gram 六成命中兜底
+function Test-TermHit([string]$t, [string]$title, [string]$kw, [string]$text) {
+  $tl = $t.ToLower()
+  if ($title.Contains($tl)) { return 3 }
+  if ($kw.Contains($tl)) { return 2 }
+  if ($text.Contains($tl)) { return 1 }
+  $tb = @(Get-Bigrams $tl)
+  if ($tb.Count -gt 0) {
+    $h = 0; foreach ($b in $tb) { if ($text.Contains($b)) { $h++ } }
+    if (($h / $tb.Count) -ge 0.6) { return 1 }
+  }
+  return 0
+}
+
+$terms = @(Split-QueryTerms $Query)
+$qBigrams = @(Get-Bigrams $Query)
+$bgTotal = $qBigrams.Count
+$strictHits = @()
+$fuzzyHits = @()
+
+foreach ($c in $cards) {
+  $ct = $c.Text.ToLower()
+  # tier 3：原拼写整句 token 全中（最严，行为与改造前一致）
+  $okStrict = $true; $scoreStrict = 0
+  foreach ($t in $tokens) {
+    $tl = $t.ToLower()
+    if ($c.Title.ToLower().Contains($tl)) { $scoreStrict += 3 }
+    elseif (($c.Aliases -join ' ').ToLower().Contains($tl)) { $scoreStrict += 3 }
+    elseif (($c.Keywords -join ' ').ToLower().Contains($tl)) { $scoreStrict += 2 }
+    elseif ($ct.Contains($tl)) { $scoreStrict += 1 }
+    else { $okStrict = $false; break }
+  }
+  # tier 2：拆词后内容块的覆盖率（中文长问句里总有一两个词不落在卡上，全中太严，用覆盖率）
+  $termHit = 0; $scoreSplit = 0
+  $kw = ($c.Keywords -join ' ').ToLower()
+  $ttl = $c.Title.ToLower()
+  foreach ($t in $terms) {
+    $h = Test-TermHit $t $ttl $kw $ct
+    if ($h -gt 0) { $termHit++; $scoreSplit += $h }
+  }
+  $termCover = if ($terms.Count -gt 0) { $termHit / $terms.Count } else { 0 }
+  # tier 1：2-gram 覆盖率，治「拆词后每个块都切不准」的句子
+  $cover = 0.0
+  if ($bgTotal -gt 0) {
+    $hit = 0; foreach ($b in $qBigrams) { if ($ct.Contains($b)) { $hit++ } }
+    $cover = $hit / $bgTotal
+  }
+  if ($okStrict) { $strictHits += [pscustomobject]@{ Card = $c; Score = $scoreStrict; Tier = 3 } }
+  elseif ($termCover -ge 0.6) { $fuzzyHits += [pscustomobject]@{ Card = $c; Score = [int]($termCover * 100) + $scoreSplit; Tier = 2 } }
+  elseif (($cover * 0.6 + $termCover * 0.4) -ge 0.10) { $fuzzyHits += [pscustomobject]@{ Card = $c; Score = [int](($cover * 0.6 + $termCover * 0.4) * 100) + $scoreSplit; Tier = 1 } }
+}
+
+# 严格命中有结果就只回严格结果（多词 AND 语义不许被拆词稀释）；全空才走拆词/2-gram 兜底。
+# 这条边界是测试台 Q2「多词半命中→无」逼出来的：兜底只能救「查空」，不能把不该中的卡顶上来。
+# 边界：查询里显式打了空格、且每个词都是短关键词（≤5 字）＝用户在指定 AND 条件，只走严格匹配，
+# 兜底不许把不该中的卡顶上来（测试台 Q2）。像「mustMatch 现在到底要登记几件」这种词里夹英文的长句，
+# 本质还是句子，允许兜底。
+$longTok = @($tokens | Where-Object { $_.Length -ge 6 }).Count -gt 0
+$allowFuzzy = ($tokens.Count -le 1) -or $longTok
+$scored = if ($strictHits.Count -gt 0 -or -not $allowFuzzy) { @($strictHits) } else { @($fuzzyHits) }
+
+$scored = @($scored | Sort-Object @{Expression={Get-StatusRank $_.Card.Status}}, @{Expression={-$_.Tier}}, @{Expression={-($_.Score + (Get-PromoteBoost $_.Card))}}, @{Expression={$_.Card.Date}; Descending=$true})
 if ($scored.Count -eq 0) { "无足够相关条目"; exit 1 }
 
 $take = @($scored | Select-Object -First $Max)
@@ -228,9 +294,26 @@ if ($Raw) {
 } else {
   "命中 $($scored.Count) 条，显示 $($take.Count) 条（-Max 可调，-Topic/-Since/-Status 可收窄）："
   ""
+  $shown = @()
   foreach ($s in $take) {
     "[$($s.Card.Id)] $($s.Card.Title)$(Get-StatusFlag $s.Card.Status)"
     "    $($s.Card.Base).md · $($s.Card.Date) · 主题 $($s.Card.Topic)"
+    $shown += $s.Card.Id
+    if ($Neighbors) {
+      $sec = ''
+      if ($s.Card.Body -match '(?s)##\s*关联\s*\r?\n(.*?)(\r?\n##\s|\z)') { $sec = $Matches[1] }
+      $names = @([regex]::Matches($sec, '\[\[([^\]\|#]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+      $nb = @()
+      foreach ($n in $names) {
+        if ($n -match '^\d{4}-\d{2}-\d{2}$') { continue }
+        $hit = $allCards | Where-Object { $_.Base -eq $n -and $shown -notcontains $_.Id -and $nb -notcontains $_ } | Select-Object -First 1
+        if ($hit -and $hit.Status -ne 'superseded') { $nb += $hit }
+      }
+      foreach ($h in ($nb | Select-Object -First 2)) {
+        "    ↳ [$($h.Id)] $($h.Title)（邻居）"
+        $shown += $h.Id
+      }
+    }
   }
 }
 exit 0

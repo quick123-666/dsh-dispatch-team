@@ -44,13 +44,13 @@
 真源 `work\gate\current.json`，由 `tools\gate.ps1 begin / release` 生成下面这块。开闸五项必须齐全（任务 / 变更面 / 验收 / 回退 / 放行原话），**放行原话必须是人说的原句，不能自己编**；没有它能开不了闸。`run.ps1` 的 M4 校验块与真源一致，M5 拦「改了 mustMatch 却没有 open 闸」——这两条让「先闸后做」不再只靠自觉。
 
 <!-- BEGIN gate (generated from work\gate\current.json; do not edit) -->
-- 状态：released（2026-12-12 21:33 开闸）
-- 任务：memory-model 补「分级与检索」一节
-- 变更面：control\memory-model.md
-- 验收：run.ps1 exit 0；四副本该文件一致；内容含三档判据/合并/排序/词典四段
-- 回退：把 <KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\_snapshots\memmodel-20261212-213354\memory-model.md 覆盖回 control，重跑 sync
-- 放行：「加」
-- 收尾：2026-12-12 21:34，验收 exit=0
+- 状态：released（2026-12-12 22:49 开闸）
+- 任务：Schema-Mem 借鉴三条：检索带邻居 + 查询拆词 + 真实留出集
+- 变更面：memory\search-memory.ps1;memory\test-recall.ps1;tools\test-holdout.ps1（新增）;memory\README.md;memory\cards\2026-12（新增 4 卡）;memory\_index.md;memory\maps\MOC-*.md;<KNOWLEDGE_BASE>\1-Notes\Schema-Mem把长期记忆拆到事实单元.md（新增）
+- 验收：test-recall -Digest 32/32 不掉；test-recall -Mode Default 19/32（改前 1/32）；test-holdout -Sample 20 查空 2/20 exit 0；-Neighbors 出邻居行；lint exit 0；run.ps1 exit 0
+- 回退：用 _snapshots\schema-mem-20261212-221202 的 search-memory.ps1 / test-recall.ps1 / README.md 覆盖回去，删 tools\test-holdout.ps1 与四张新卡，重跑 build-memory-index + lint
+- 放行：「做123优化一夹五帽」
+- 收尾：2026-12-12 22:50，验收 exit=0
 <!-- END gate -->
 
 ## 当前任务：五帽阶段（自动注入）
@@ -59,9 +59,9 @@
 
 <!-- BEGIN hats (generated from work\workflow\current.json; do not edit) -->
 - 阶段：close · 帽子：router · 车道：builder · 回环：0/3
-- 任务：memory-model 补分级与检索
-- 产物：control\memory-model.md
-- 验收：.\run.ps1 exit 0
+- 任务：Schema-Mem 借鉴三条：检索带邻居 + 查询拆词 + 真实留出集
+- 产物：memory\search-memory.ps1;memory\test-recall.ps1;tools\test-holdout.ps1;memory\README.md;memory\cards\2026-12（e74-e77）
+- 验收：pwsh memory\test-recall.ps1 -Max 1 exit 0; pwsh memory\test-recall.ps1 -Mode Default -Max 1 达 19/32; pwsh tools\test-holdout.ps1 -Sample 20 exit 0; pwsh memory\lint-memory.ps1 exit 0; pwsh run.ps1 exit 0
 - 评审：pass（.\run.ps1 exit=0）
 - 下一步：已收口：dispatch submit 回执 → gate release → 提交
 <!-- END hats -->

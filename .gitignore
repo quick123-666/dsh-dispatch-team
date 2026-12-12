@@ -6,3 +6,5 @@ logs/*.jsonl
 # 备份与系统杂物
 .DS_Store
 Thumbs.db
+# 留出集跑出来的题目表：含真实提问原文，只在本机看，不进仓
+memory/holdout-*.csv

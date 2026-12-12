@@ -33,7 +33,8 @@
 param(
   [int]$Max = 6,
   [switch]$Json,
-  [int[]]$Only = @()
+  [int[]]$Only = @(),
+  [ValidateSet('Digest', 'Default')][string]$Mode = 'Digest'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,7 +55,9 @@ if ($Only.Count -gt 0) { $cases = @($cases | Where-Object { $Only -contains $_.N
 
 $rows = @()
 foreach ($c in $cases) {
-  $out = @(& pwsh -NoProfile -File $search -Query $c.Query -Max $Max -Digest 2>&1) -join "`n"
+  $sargs = @('-Query', $c.Query, '-Max', $Max)
+  if ($Mode -eq 'Digest') { $sargs += '-Digest' }
+  $out = @(& pwsh -NoProfile -File $search @sargs 2>&1) -join "`n"
   $noHit = $out -match '无足够相关条目'
   $verdict = ''
   if ($c.Expect -eq '（无命中）') {
