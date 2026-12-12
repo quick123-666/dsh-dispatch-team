@@ -60,3 +60,205 @@
   护栏四脚本搬到中立位置 `control/guard/`，接线文件 `control/guard/hooks.json`，软约束并入 AGENTS.md。
 - 2026-12-10 改名 `agent-team` → `dsh-dispatch-team`（工作区 / 桌面 / 库内模板三处内容同步，库内目录名保留 `Agent团队脚手架`）。
 - 未建 `.agents/`：详情已在 `control/`、`agents/`、`skills/`、`playbooks/`，再建一份就是第二套真相。
+---
+
+## 附：2026-12-12 重写前的 AGENTS.md 全文（原文逐字保留，未改写）
+
+# dsh-dispatch-team —— 单脑五帽的纪律型工作流
+
+> 一个执行体按角色卡轮流扮演 `planner / researcher / builder / reviewer / router`，不接真多 agent、不并发。
+> 本文件是**当场生效的执行清单**：规则就地写全，不指路、不复制副本。
+> 危险动作的规则本体住 `RULES.md`，由 `control/guard/` 执行——改规则改 `RULES.md`，不要改脚本。
+
+## 边界（动手前先确认）
+
+- 只在仓库根内读写；根外、系统配置、线上数据一律算越界：先停，再问人。
+- 车道只认 `control/routing.md`。命中不了任何一行 → 兜底 `planner`；`planner` 也判不出 → **只问一个问题**，禁止静默选车道。
+- 交付必须有可打开的证据路径；拿不出来，就不许说「已完成」。
+
+## 护栏现状（别默认有保护）
+
+- 判定逻辑在 `control/guard/*.ps1`（中立位置，不绑宿主），但**仓库不自带运行时，宿主没接线时它们不执行**。
+- 未接线 ⇒ 越界写、删文件、读密钥**都没有拦截**。实测 2026-12-10 22:48：DSH 里几十次工具调用，`logs/tool-log.jsonl` 行数 delta = 0。
+- **前三层只在 DSH 上装了（2026-12-12）**：路线 B 插件 `dsh-dispatch-team-guard` 装进 `~\.dsh\plugins\` 并登记 profile（junction 绕开 pnpm），`tools/pre-execute` 调正本仓的 `pre-tool-use.ps1`，`audit: true` 记 `logs\tool-log.jsonl`。**它只对 DeepSeek Harness 生效**：豆包桌面会话（进程链里有 `<APP>.exe`）的每条命令是宿主生成的 `pwsh -NoProfile` 一次性包装，profile 与插件都够不着，**那边四层护栏一层都没有**。判宿主看进程链，别看目录。装/撤：`dsh-plugin\install.ps1 -Apply|-Uninstall`；重启 DSH 才加载。
+- **收尾钩子已接线（2026-12-12）**：control/guard/stop.ps1 由当前用户 profile 在 pwsh 退出时触发（~\Documents\PowerShell\profile.ps1，进程内调用），每次收尾往 logs\sessions.jsonl 落一行（trigger / 工具调用数 / 记忆年龄 / 最新卷时间），5 分钟内去重。**但豆包桌面会话里它同样不触发**（那边的 pwsh 一律 `-NoProfile`）。DSH 里 pre-tool-use 那三层待重启生效。
+- **至少留痕（2026-12-12）**：豆包桌面没有会话结束事件可用，能机械保证的只有「跑过 `run.ps1` 就留一行」——每次体检往 `logs\sessions.jsonl` 追加一行 `trigger=run.ps1`，带 `conv_id`（取 `MCP_VM_CONVERSATION_ID`）与 `host`；同一 conv 120 秒内重复只记一行（`-TraceIntervalSeconds 0` 可关掉去重），防 `sync` 连跑四副本刷屏。`stop.ps1` 的记录同样带 `conv_id`/`host`。
+- DSH 侧当前真正生效的还有本文件（宿主自动注入）。两种接法见 `docs/DSH护栏接法.md`：A 官方桥接器 `@deepseek-ai/dsh-hooks-claude-code` 读 `control/guard/hooks.json`；B 本仓 `dsh-plugin/`。**装不装由人定**。
+
+## 先闸后做（闸不开，不动手）
+
+> 借 `fence-first` 的形，不搬它的全套：本仓不是代码工程，闸只卡五处，每处都能机械判定。
+> 头一道是**方案闸**：人说「做」之前，只出方案，不动手。
+
+| 闸 | 开启条件（**全部**满足） | 闸不开怎么办 |
+|---|---|---|
+| 方案闸 | 方案已发出，且人给过**明确放行**（「可以」「做吧」「按这个来」）；沉默、追问细节、「嗯」「看着办」都不算 | 只出方案：写清改什么、改哪几处、怎么验、失败怎么退；这段时间读文件、查状态可以，写文件 / 改配置 / 跑写命令一律不许 |
+| 接手闸 | 五问答得出：交付物样例、做完标准、绝不许做什么、能碰哪些目录/数据、失败怎么回收（一句话，含秒数或「删目录」） | 回执 `status:"need_input"`，`need_from` 写明缺哪一问；禁止「边做边问」 |
+| 动工闸 | 变更面清单（要改哪些路径）+ 快照已落盘 + 回滚动作一句话 | 退回 `planner` 先出变更面；不许先改再补快照 |
+| 放行闸 | 产物存在 + 验收命令退出码 0 + 证据路径能打开 + `reviewer` 判 `verdict:"pass"` | `status:"fail"` 或 `"blocked"` 并写 `logs/`；禁止「基本完成」「已大体可用」 |
+| 失败闸 | 同一失败已出现 2 次 | 第 3 次禁止重试，转 `blocked` 写 reason |
+
+**硬规矩**
+
+- 闸按顺序开，不能跳：方案闸没过就动手 = **擅自动手**（最重的一条）；接手闸没过就动手 = 返工；动工闸没过就写文件 = 越界。
+- 闸门判定写进回执 `output` 首行，形如 `闸 方案✔ 接手✔ 动工✔ 放行✔`；没写 = 没开。
+- 回执必须带 `gates:{plan,entry,work,release}` 四个布尔；`dispatch.ps1 submit` 已校验——缺键、类型不对、该开的闸没开，一律退出码 2 打回；`done=true` 但 `release` 没开同样拒收。
+- 方案闸的判据落在 `gates.plan`：**任何角色**交 `status=ok` 都要它为 `true`；人没说「做」，它只能是 `false`，`submit` 直接以退出码 2 打回。
+- 要更重的闸（冻结考卷、变异分层、L0–L3 四级放行、远端沙箱）走 `fence-first` skill，本仓不复制那套判据。
+
+## 必须（每条都能判真假）
+
+1. **先出方案，等人放行。** 任何请求——包括「顺手改一下」这种一句话——都先给方案：改什么、改哪几处、怎么验、失败怎么退。没拿到明确放行，只有读的权限。
+2. 动手前跑 `pwsh -NoProfile -File .\run.ps1`，退出码 ≠ 0 立即停并报缺件。
+3. 交付给三件：产物路径 + 验收命令 + 退出码。**看退出码，不看 stdout 里有没有「✔」**。
+4. 判出车道后读 `agents/<角色>.md`，回执 `role` 与所读卡面一致。
+5. 收尾三件：产物 → 证据（可打开路径）→ 回写记忆（写一张卡 `memory\cards\<年>-<月>\`，核 `memory\home.md` 加一行指针，带日期）。
+6. 动 `control/copies.json` 的 `mustMatch` 里任一件（含 `run.ps1` 自己）后：先 `run.ps1 -UpdateHash` 重登记，再同步、再 push；`run.ps1` 会以退出码 1 拦住「清单过期」和「几处一起改错」。
+
+## 常驻硬禁（从记忆核提炼，随本文件注入，不必先查再照做）
+
+> 这五条是「忘了就会出事」里最硬的，代价最高、也最容易被表面任务盖住。列在这里是为了不依赖检索命中；核里保留完整锚点，要背景去 `memory\cards\`。
+
+1. **护栏可能根本没在跑。** 仓库不自带运行时，宿主没接线时 `control/guard/*` 一行都不执行——别因为「脚本里写了拦截」就认为越界会被拦住。
+2. **建仓须先问人。** GitHub、本机 Gitea 都算；没同意只能往已有仓里加，不许新开。
+3. **改了 mustMatch 的件：先 `run.ps1 -UpdateHash`，再 sync，再 push。** 跳过任一步，四处副本就会拿旧清单互相判「不一致」或一起错成绿的。
+4. **`pwsh -File` 传数组/逗号串会整串当一个参数；`Mandatory` 参数在无人值守时会挂住等输入。** 脚本自己拆参、自己判空。
+5. **`Set-Content -Value a + b` 会被当成位置参数报错；中文一律按 UTF-8 显式读写。** 中文路径出过整条护栏静默失效的事故。
+
+## 禁止
+
+- 禁止把 `control/routing.md` 的车道表复制进任何别的文件——第二份真相必然漂移。
+- 禁止在没有方案放行的情况下写文件、改配置、跑写命令；「顺手先做了」＝ 擅自动手。
+- 禁止把「测一下 / 查一下 / 看看有没有问题」当成修复授权：这类请求只交结论 + 证据路径 + 建议清单，仓库一个字节不改；要修另起一轮方案，等放行。**推送是独立动作**——验收通过不等于可以推，方案里没写就得再问一次。判据见 `memory\cards\2026-12\测试授权不等于修复授权.md`。
+- 禁止在产物里写会随时间变的绝对计数（如「共 17 条」）；写性质，或标注「以脚本输出为准」。
+- 禁止开场话术「【XX 接管】」、禁止复述需求与寒暄。
+- 禁止在没有证据路径时下「已完成」结论；禁止用「大概 / 应该是」代替「不知道 + 核实方式」。
+- 禁止不落快照就删除、覆盖、批量改名。
+- 禁止**未经人明确同意新建仓库**（GitHub、本机 Gitea 都算）；要加东西就往已有仓里加。确实需要新仓时先提出来说清「为什么要新仓、老仓放不下什么」，等人放行。2026-12-11 因为一句「推一下 GitHub」擅自建了独立仓 `kb-project-spec-tables`，随即被要求撤仓——这就是这条的由来。
+- 禁止 `rm -rf` / 强推 / 管道执行 / `DROP` / 改系统配置 / 读密钥（R 系列，`RULES.md`）；`C-*` 系列拦「这么写会崩」的写法，每条对应一次真实事故。
+- 禁止把原仓裸推到公开仓：**推 GitHub 只走 `push.ps1`**（两条远端线都推脱敏副本），本机绝对路径、用户名、知识库路径一律不许出现在公开仓；正本仓不挂远端，别在正本里 `git push` / `git pull`。2026-12-11 因公开仓挂着本机路径删仓重建过一次。
+
+## 何时读什么（唯一入口 + 读完的硬门）
+
+| 触发 | 必读 | 读完的硬门 |
+|---|---|---|
+| 任何请求（含一句话的小改） | 本文件「先闸后做」的方案闸 | 方案已发出 + 人给过明确放行；两条缺一，只有读的权限 |
+| 任何任务动手前 | `pwsh memory\search-memory.ps1 -Query "<任务关键词>"` | **至少跑一次**：命中就照结论办（要原文加 `-Raw`）；无命中也要写出「查过记忆、无命中」才准动手 |
+| 上一行的机械兜底（2026-12-11 起已接线） | `dispatch.ps1` 的 `Get-MemoryDigest` | 派单必经检索：`new` 先跑 `search-memory.ps1 -Digest`，命中写进提示词包（`## 记忆提示`）与 `state.json.mem_hint`；检索不可用则 `exit 4`，连运行目录都不建。`run.ps1 -Task "…"` 体检时也打一次，落 `work\_memory-hint.md` |
+| 改了检索分词/打分/门槛，或给卷条目改了关键词 | `pwsh -NoProfile -File .\run.ps1 -Recall` | 30 条问法全过（exit 0）；失败先修关键词或打分，不许改表迁就结果 |
+| 任何任务动手前 | `control/routing.md` | 回执里写出命中的车道号 1–5（或写明兜底 `planner`） |
+| 判出车道之后 | `agents/<角色>.md` | 回执 `role` 与卡面一致；禁令、交付物、输出契约照卡面 |
+| 跨角色交接或收尾 | `control/how-we-work.md` | `done=true` 前三条判据齐全 |
+| 任务命中某项能力 | `skills/` 对应那份 | 只读命中的一份，不预读全目录 |
+| 任务属于固定流程 | `playbooks/` 对应那份 | 只读对应一份，按「什么时候用 / 怎么做 / Skip for」执行 |
+
+## 角色
+
+| key | 一句话 | 卡 |
+|---|---|---|
+| `planner` | 把模糊需求拆成可验收的步骤 | `agents/planner.md` |
+| `researcher` | 查证、比较、给结论和证据 | `agents/researcher.md` |
+| `builder` | 产出文件、代码、稿件、表格 | `agents/builder.md` |
+| `reviewer` | 按验收标准挑错、判 pass / 打回 | `agents/reviewer.md` |
+| `router` | 只做派单与转派，不干活 | `agents/router.md` |
+
+## 回执契约
+
+所有角色返回同一形状（六字段齐，外加 `memory` 与 `gates` 两个必填项）：
+
+```json
+{"status":"ok|need_input|blocked|fail","output":"","evidence_paths":[],"need_from":"","next":"","done":false,"memory":"e56","gates":{"plan":true,"entry":true,"work":true,"release":true}}
+```
+
+`reviewer` 额外带 `verdict`（`pass|fail`）与 `score`（0-100）。
+`gates` 是六字段之外的第七个必填项，四布尔：`plan` 方案闸 / `entry` 接手闸 / `work` 动工闸 / `release` 放行闸。
+`memory` 是第八个必填项：写了记忆就给卡片 id（如 `e56`；旧写法 `05#e56` 仍认，`submit` 会去 `memory\cards` 核这张卡真实存在）；判定不必写就写 `无需：理由`（≥6 字）。**`release=true` 或 `done=true` 只认真锚点**——没交代记忆不给放行。
+`done` 只有 `router` 能在 `reviewer` pass 之后置真；三条判据同时满足才算 done：**产物存在 + reviewer pass + evidence 路径能打开**。
+
+## 命令
+
+```powershell
+pwsh -NoProfile -File .\run.ps1              # 体检（全部检查项齐全）+ 副本哈希 + 哈希清单 + 打印今日目标
+pwsh -NoProfile -File .\run.ps1 -UpdateHash  # mustMatch 改完，重登记 control\hash-manifest.json（在哪处改就在哪处跑）
+pwsh -NoProfile -File .\run.ps1 -TraceIntervalSeconds 0   # 取消留痕去重（默认同一会话 120 秒只记一行）
+pwsh -NoProfile -File .\run.ps1 -Recall      # 记忆召回回归：跑 memory\questions.md 全表，改检索或改关键词后必跑
+pwsh -NoProfile -File .\control\guard\stop.ps1   # 收尾留痕（平时由 profile 自动触发，这里是手动复核）
+pwsh -NoProfile -File .\dsh-plugin\install.ps1 -WhatIf   # 看护栏插件要改什么（-Apply 真装 / -Uninstall 撤回）
+node .\dsh-plugin\verify-guard.mjs                # 离线验护栏逻辑（不装宿主也能跑，应 FAIL 0 组）
+.\dispatch.ps1 new "把 X 压成一张卡"          # 判车道，生成第 1 步 prompt 包
+.\dispatch.ps1 show                          # 现在该谁干、要写哪个回执文件
+.\dispatch.ps1 submit latest 01-planner.result.json   # 交回执，自动推进下一步
+.\dispatch.ps1 status                        # 看所有运行的进度
+```
+
+退出码：`0` 成功 / `1` 用法错 / `2` 输入不合格 / `3` 需人接手 / `4` 环境缺件。
+
+## 记忆布局
+
+| 层 | 位置 | 硬上限 | 谁写 |
+|---|---|---|---|
+| 核 | `memory/home.md` | **≤ 3.5 KB / ≤ 30 条 / 单条 ≤ 70 字**（含 `- 日期 [状态] 结论 → eN` 整行；每轮常驻） | 只写「本文件 / `RULES.md` / 角色卡里没有、且不知道就会做错」的结论；**抄已有规则进核＝第二份真相，禁止**，形状 `- 日期 [状态] 结论 → eN` |
+| 卡 | `memory/cards/<年>-<月>/<语义短标题>.md` | **单卡 ≤ 4 KB**（一张卡只讲一件事） | 一张卡一件事：frontmatter 13 字段 + `## 一句话 / ## 要点 / ## 判据 / ## 行为锚点 / ## 关联`，`eN` 降级为 `card_id` 与 alias |
+| 索引 | `memory/_index.md` | **≤ 1 KB**，且「索引 + 最重卡 ≤ 12 KB」 | 生成物，跑 `tools\build-memory-index.ps1`，别手改 |
+| 地图 | `memory/maps/MOC-<主题组>.md` | **单页 ≤ 4 KB** | 生成物，6 个 MOC 组，Obsidian 里点得开 |
+| 私有 | `memory/<角色>/` | 不设限 | 只有本人 |
+| 流水 | `logs/` | 不设限，只追加 | 审计，不改不删 |
+
+- **记忆是「一卡一条」的库内 LLM Wiki 形态（2026-12-12）**：`archive` 卷已退役，原来的 `NN#eN` 变成卡上的 alias；`memory\MEMORY.md` 改名 `memory\home.md`。
+- **记忆是单点真源（2026-12-12）**：真源在 `<KNOWLEDGE_BASE>\3-Projects\dsh-dispatch-team\repo\memory`（声明在 `control/copies.json` 的 `memoryRoot`），其余三份副本的 `memory\` 是 junction 指向它。**在哪个副本写记忆都是写那一份**。`memory\` 整组不进 mustMatch、也不进同步面 —— 否则会被 S15 逼着四处哈希一致，等于把「四份各一份记忆」请回来。
+- 写卡口径、文件名规则、字段与段、主题词表、谁来搬：**只看 `memory/README.md`**（第二份真相必然漂移，这里不重复）。
+- 找记忆走 `pwsh memory\search-memory.ps1 -Query "…"`：先核、再索引、再卡，命中也只回 id + 结论一行；要原文才加 `-Raw`。**禁止整目录读。**
+- 体检走 `pwsh memory\lint-memory.ps1`，`run.ps1` 已接入（任一红线不过 exit 1）。**核里同一锚点最多一行**（两条指同一张卡＝该合并，多条结论挂双链；2026-12-12 全面测试抓到 `e51` 重复指向后加）
+- 本次目标、待办写 `memory/<角色>/` 或 `work/`：**核是结论层，不放待办**。
+
+## 硬约束四层（能不能做）
+
+| 层 | 机制 | 位置 |
+|---|---|---|
+| 1 危险动作 | `rm -rf` / 强推 / 管道执行 / `DROP` / 改系统 / 读密钥 → 拦截 | `RULES.md` + `control/guard/pre-tool-use.ps1` |
+| 2 保护路径 | `~/.ssh`、`~/.dsh`、`.git`、`Windows`、`Program Files`、`AppData` → 拒写；`allowUnderDeny` 是例外（agent 自己的工作区 `...\User Data\` 可写，否则改技能文件也被拒） | `RULES.md` R8 + `control/write-scope.json` |
+| 3 项目边界 | 根外写入 → 拒写，白名单见 `allowAbsolute` | `RULES.md` R9 + `control/write-scope.json` |
+| 4 审计 | 每次工具调用追加日志（插件内直接写，不依赖 stdin） | `dsh-plugin/index.js` 的 `auditWrite` → `logs/tool-log.jsonl` |
+
+## 变更记录
+
+> **读法**：本节按时间倒序，最新在上。每条是那一天的**事实记录**，原文一律不改写。
+> 某条的口径后来被改了，在**原条目末尾**加一个 `〔已被 MM-DD 取代：…〕` 标记，指向取代它的那条，
+> 不去改旧文字——旧记录本身就是「当时是什么口径」的证据，抹掉就没法追溯了。
+> 判当前口径看**标记指向的新条目**，不看带标记的旧条目。
+
+- 2026-12-12 补「测试授权 ≠ 修复授权」：起因是全面测试那一轮——用户只说「全面测试新的 memory」，我顺手修了 lint、合并了核行、改了 README 与本节、加了负例并推了两条远端，四道闸一道没过（结果全绿，但「修」和「推」两个动作没被授权）。修法：禁止段加一条（测试/排查类请求只交结论 + 证据路径 + 建议清单，修复另起方案等放行；推送算独立动作），判据落卡 `memory\cards\2026-12\测试授权不等于修复授权.md`（e63），含三种越界形状与「请求动词 → 该给什么」的对照。核不加行——已进本文件，按 e61 的口径核只留指针。为什么没做成硬检查：`gates` 只有走 `dispatch.ps1` 才被校验，绕过它就等于没闸；真要机械拦，得让 `run.ps1` 认「有改动没登记变更面」，而那会在四副本同步时全线变红，属另一件要单独议的事。
+
+- 2026-12-12 新记忆的全面测试 + 一条新红线：七组验完 —— ①结构面：61 张卡、旧锚点 alias 覆盖 100%、索引重生成哈希不变（幂等）、307 条双链真死链 0、61 条日期链；②四个门全绿（`lint-memory` exit 0 核 22 条 2.61 KB / 卡 61 张最重 3.59 KB / 索引 0.42 KB + 最重 3.59 KB = 4.02 KB、`build-memory-index -Check` 一致、`test-recall` 28 pass / 0 fail / 2 skip、`test-memory` **33/33**）；③检索矩阵 15 例全过（含 `-Topic`/`-Since`/`-Status`/`-Max`/`-CoreOnly`/`-Raw`/`e56` 直取，2 例先判 FAIL 实为用例期望写错：`-Topic 闸门 + 快照` 合法命中 `e26`，`-CoreOnly` 输出不带 `[eN]`）；④junction 同一性实证：桌面副本写探针 → 真源立刻可见、真源删除 → 桌面同时消失；⑤派单 e2e（`%TEMP%` 镜像）：`new` exit 0 且提示词包注入 `## 记忆提示`、`submit` 四种 memory 写法分得清（`e61` 推进 / `05#e56` 旧写法推进 / `e9999` 与自由文本 exit 2）；⑥性能：单次检索约 1.1 s，几乎全是 `pwsh` 冷启动，索引与匹配本身可忽略；⑦发现一个真缺陷并修掉：核里 23 条只有 22 个唯一锚点，`e51` 被「mustMatch 11 件…」与「记忆单点真源…」两行同时指向，前者内容其实在 `e38`（哈希清单卡已写明 12→11 的组成变化）。修法不是改指一个了事 —— 核里本来已有一条 e38 行讲 mustMatch，第二行是重复结论，两行合并成一行（核 23 → 22 条 / 2.61 KB）。同时补一条硬检查防复发：**核里同一锚点最多一行**（`lint-memory.ps1` 新增，`tools\test-memory.ps1` 加负例 `L2b 核同锚点重复` 32→33 例），`memory\README.md` 红线行与本节同步。教训：`卡 ≤4KB`、`alias 唯一` 这类「文件级」红线早就有，但「同一张卡在核里出现几次」没人查，靠人工看 23 行才发现 —— 能机械判的东西别留给眼睛。
+
+- 2026-12-12 记忆升级成库内 LLM Wiki 形态（一卡一条）：`memory\archive\` 卷退役，改为 `memory\cards\<年>-<月>\<语义短标题>.md` 一张卡一件事 —— frontmatter 13 字段（`type/status/created/updated/title/project/project_key/topic/card_id/tags/aliases/keywords/origin`）+ 五段（`一句话/要点/判据/行为锚点/关联`），关联段全是 `[[wikilink]]`，Obsidian 里点得开。**文件名走语义名（C 方案）**，`eN` 降级为 `card_id` 与 alias，旧锚点 `NN#eN` 也进 alias，所以老回执不会突然失效。核 `MEMORY.md` → `home.md`，29 条锚点统一写 `eN`。新增 `tools\migrate-memory-to-wiki.ps1`（迁移器，带 slug 清洗与重名追加）与 `tools\build-memory-index.ps1`（生成 `_index.md` + 6 页 MOC，`-Check` 供 lint 查新鲜度）。`lint-memory.ps1` 整份重写：核 3.5 KB/30 条/70 字 + 单卡 ≤4 KB + `_index` ≤1 KB + 地图单页 ≤4 KB + 索引+最重卡 ≤12 KB、13 字段、必填段非空、`card_id`/文件名/alias 三者唯一、`superseded` 必须带可解析的 `superseded_by`、`[[链接]]` 不得死链、卡内禁本机路径形状。`search-memory.ps1` 整份重写（保留全部开关，新增 `e56`/`05#e56` 直取单卡）。`dispatch.ps1` 的 memory 锚点校验从「去 `memory\archive` 找卷里的 `### eN`」改成「去 `memory\cards` 找 `card_id: eN`」，两种写法都认。`tools\test-memory.ps1` 按卡片世界重写为 32 例（去掉了卷缺字段那类，新增单卡超体积/缺字段/缺段/alias 重复/本机路径/superseded 缺指向/死链/索引过期）。踩坑三条：① 迁移器首版 slug 没清洗 `<`，写盘直接报「文件名语法不正确」，写了半批才炸；② lint 的段非空判断写 `\s*\S`，空段后面紧跟 `## 标题` 时会被那个 `#` 满足，负例 L5 才抓到，改成截到下一个 `## ` 再判空；③ `[IO.File]` 与 `Set-Content` 混用会把 CRLF/LF 记混，用 `$env:TEMP` 长度切 `FullName` 取相对路径也不行（TEMP 可能是 8.3 短路径）。验收：`lint-memory.ps1` exit 0（核 29 条 3.04 KB / 卡 59 张最重 3.59 KB / 索引 0.42 KB / 地图 6 页）、`test-recall.ps1` 28 pass（2 skip）、`test-memory.ps1` 32/32。
+
+- 2026-12-12 维护 skill 的清单同步改（第二份真相）：改完真源才想起 `tools\dsh-dispatch-maintain\config\project.json` 是 `control\copies.json` 的**第二份真相** —— 它 mustMatch 还写 12 件（含 `memory\MEMORY.md`）、docs 还列 11 条 `memory\*`，全是过期的。危险不在报错，在**假绿**：`status.ps1` 拿自己那份过期清单去比，报「12/12 一致 → 结论 OK」，实际什么也没检到；而 `sync.ps1` 按这份清单同步，会**往 junction 里的文件写**（= 写真源自己），在真源里堆 `.bak` 垃圾。修法：`project.json` 的 mustMatch 去 `memory\MEMORY.md`（12→11）、docs 去全部 `memory\*`（17→6，记忆目录是 junction，同步过去等于自己覆盖自己）、neverTouch 加 `memory\`、加 `memoryRoot` 字段；`SKILL.md` 第 29 行**抄了一份 mustMatch 件名清单**（正是本文件禁止的「第二份真相」，而且抄的正是过期那份）改成只指向 `control\copies.json`，不抄件名不抄份数。同步到可加载副本走 `repo\tools\sync-maintain-skill.ps1 -Apply`（单向，带「副本更新」闸）。验收：正本 vs 副本 6 文件全 SAME；`status.ps1` → mustMatch 11/11 一致（四份）、docs 6 份 × 四处在位、exit 0；`sync.ps1` 预演 → 51 处全 noop、0 个 memory 条目。
+
+- 2026-12-12 记忆改单点真源 + 多账号两条腿：①**记忆**：四份副本的 `memory/` 原本各存一份完整的（13 个文件逐个哈希全同），谁在哪个副本开项目就写进哪一份 —— 四套记忆互不相通。现改为**单点真源**：真源 = repo 副本那份，其余三份的 `memory\` 删掉后用 `New-Item -ItemType Junction` 重建指向真源，**不用改一行代码**（现有脚本全按 `$root\memory\...` 定位，junction 让那条路径照样通）。实证：写真源 → 三份副本立刻可见 → 回滚后全没有，是同一物理文件。配套：`memory\MEMORY.md` 移出 `mustMatch`（进 `mayDiffer`）—— 留在这儿会被 S15 强制四处哈希一致，等于把「四份各一份记忆」请回来；`control/copies.json` 加 `memoryRoot` 字段指明真源（该文件 neverTouch，四处手改）；哈希清单 `-UpdateHash` 重登记为 11 件。②**多账号**（主人定 A 方案 = 只隔离写入，召回不动）：`mind_server.py` 的 `report()` 加 `about_uid` 参数（缺省回落 `local_uid`，单账号行为不变），`/report` 按 `body.account` → `X-Whale-Account` 头 → 默认三级取，`/remember` 按 `body.about_uid` → `body.account` → `X-Whale-Account` 头 三级取，落进 `mem.about_uid`（该字段早有 58 处引用，只是从来没人真传值）。③**一人一卡**：撞车根因是 SQLite WAL 单写者（10:34 实测一次 `/report` 报 `database is locked`）—— `card_dir = dirname(db_path)`，租约文件就在 card_dir 里，所以「换一份 card_dir + 一个端口」就等于换一张卡，租约天然隔离，**零代码改动**。三条新判据进 `tools/`（不在 mustMatch）：`test-account-isolation.ps1`（6/6，负例去掉账号头必变红）、`test-one-card-per-account.ps1`（11/11，临时副本不碰生产库，两卡并发各写 5 次零 locked）。踩坑：卡有**语义去重**，探针换时间戳仍会命中上一轮旧行并返回旧 mem_id，标 `dead=1` 也照样命中 —— 判据自己会被上一次的残留污染，探针必须加随机串且清理要真 DELETE。
+
+- 2026-12-12 至少留痕（run.ps1 记账）+ 宿主口径改准：豆包桌面（`<APP>.exe` 在进程链上）的工具 shell 是宿主生成的 `pwsh -NoProfile` 一次性包装，profile 的 `PowerShell.Exiting` 钩子永不触发、也没有可注册的会话结束事件，所以「每次会话都记」在这边机械做不到。退到能保证的最强口径：`run.ps1` 每次跑就往 `logs\sessions.jsonl` 追加一行（`trigger=run.ps1`、`conv_id` 取 `MCP_VM_CONVERSATION_ID`、`host=doubao-desktop`、`memory_age_m`、`vol_newest`），同一 conv 120 秒内重复只记一行（`-TraceIntervalSeconds 0` 关掉），防 `sync` 连跑四副本各写一行刷屏；`stop.ps1` 的记录也补了 `conv_id`/`host`。同时把「前三层已装待重启」改准为**只对 DSH 生效**——之前那句会让豆包桌面会话误以为有护栏，本轮就是被这个误判带偏过。实测：`run.ps1 -TraceIntervalSeconds 0` 落 `{"trigger":"run.ps1","conv_id":"…","host":"doubao-desktop",...}`；改前 exit 1（S15 副本不一致），是预期。
+- 2026-12-12 前三层接线（路线 B 插件已装）：`control/guard/pre-tool-use.ps1` 之前只离线验过、没人调。本轮把 `dsh-plugin/` 打磨成可装形态并真装进桌面 profile：插件名去掉 `@local` 作用域（cordis 按 `insert.name` 走 node_modules 解析，作用域名与目录名对不上会解析失败），`cordis.patch.yml` 改指向正本仓脚本，新增 `audit`（每次调用直接写 `logs\tool-log.jsonl`，不再依赖 `post-tool-use.ps1` 的 `$input | Out-String`——那写法在 stdin 不关时会挂死）与 `skipReadOnly`（只读工具不跑 pwsh，省 0.3–0.8 s）。安装走 `dsh-plugin/install.ps1`：复制到 `~\.dsh\plugins\`、登记 `dependencies` + `dsh.profile.bundles`、建 junction 指向插件目录（**不跑 pnpm**，不动 lockfile），改前自动备份 profile `package.json`，`-Uninstall` 撤回。同时把四副本路径补进 `control\write-scope.json` 的 `allowAbsolute`——否则护栏以正本仓为根，往桌面/模板/会话副本同步会被判 `[R9-outside]`。验证：`node dsh-plugin/verify-guard.mjs` 21 例 FAIL 0（含 R1/R3/R5/R8/R9 与 C1/C2/C3/C5/C7、中文路径、R8 豁免、自指放行）；假 ctx 跑 `apply` → 根外写 deny、根内写 allow、`rm -rf` deny、只读 allow；装后 `import` 已装模块 exit 0。**生效需重启 DSH**：插件在宿主启动时加载，当前进程仍是旧状态，`logs\tool-log.jsonl` 尚未长出。
+- 2026-12-12 收尾钩子真接线（stop.ps1）：此前 `stop.ps1` 会写 `logs\sessions.jsonl`，但没有任何 host 事件叫它，实测该文件长期不存在——等于「收尾提醒」整件事没发生。现按「进程退出」接入当前用户 profile（`~\Documents\PowerShell\profile.ps1`，`Register-EngineEvent PowerShell.Exiting`，进程内调用不再起子进程），并改脚本：`-Quiet / -Force / -MinIntervalSeconds`（默认 300 秒去重，防一次会话里几十个子进程退出各写一行）、`exit` 改 `return`（不掐宿主、不动 `$LASTEXITCODE`）、记录加 `trigger` 与 `vol_newest`。实测：带 profile 退出 → 落一行 `trigger=pwsh-exit`；紧接着再退 → 去重不写；`-NoProfile` → 不触发；`exit 4` 穿透后外层仍收到 4。踩坑两条：① 原版读 `$input | Out-String` 在 stdin 不关的父进程下会挂死，已彻底不读 payload；② 改 `[ordered]` 块时漏逗号会让整段收尾静默失效（被 try/catch 吞掉，只表现为「不落盘」），所以这段必须有端到端实测。`stop.ps1` 同时进维护技能 `docs` 清单，四副本已同步。DSH 侧另有 `dsh-ledger-hooks` 引擎（`~\.dsh\storages\hooks.json`）但只记事件不执行命令，故未走那条路。
+- 2026-12-12 核单条长度口径统一为 70 字：文档写 `单条 ≤ 60 字`、`lint-memory.ps1` 实判 70，两处对不上。按「以脚本为准」改文档——`lint-memory.ps1` 头注释、`memory\README.md` 表与「写核」条、`memory\MEMORY.md` 文件头、本文件记忆布局表统一为 `单条 ≤ 70 字（含 `- 日期 [状态] 结论 → 卷#eN` 整行）`。60 字这个数从没被任何判据执行过，属于纸面口径。历史行（2026-12-11 那条变更记录、03 卷 e42 原文）保留原字，不改写。
+- 2026-12-12 核条数线 20 → 30：`lint-memory.ps1` 新增 `-CoreMaxEntries`（默认 30）并弃用硬编码 20，`memory\README.md` 表与红线行、本文件记忆布局表同步改 30。体积线 3.5 KB **不动**——按现有条目平均约 112 B 计，30 条约 3.4 KB，真到 30 条时体积线会先卡住，条数上调只是把「先卡哪条」交回体积。负例实测：`-CoreMaxEntries 15` 报 `20 条 > 15 条`、`-CoreMaxKB 1.0` 报 `2.19 KB > 1 KB`，两条线各自独立生效。
+- 2026-12-12 召回回归表 + `-Recall`：`memory\questions.md` 落 30 条问法（20 条对核条目、7 条对非核高价值条目、2 条待定、1 条必须查空的反例），`memory\test-recall.ps1` 逐条跑 `-Digest` 判锚点出不出现，入口是 `run.ps1 -Recall`。写表当天就逼出 3 条漏检：e43/e45 的关键词只写了参数名与概括词、e1 的问法被 e18 抢答——补口语词后 30/30（2 条 skip）。教训：关键词按「别人会怎么问」写，按「我怎么概括」写等于没写。另外 `run.ps1` 里的局部变量 `$recall` 与开关 `-Recall` 同名（PowerShell 大小写不敏感），会把开关覆盖成字符串并报类型错，已改 `$recallScript`。
+- 2026-12-11 记忆检索挂进执行路径（M2）：核瘦身成 0.4 KB / 2 条指针后，「动手前必须查记忆」只是一句纸面规则——护栏没接线，不查没有任何后果，当天就漏了几次。现在改成机械强制：`memory\search-memory.ps1` 新增 `-Digest`（OR 语义、一行一条、恒 exit 0，专供一整句任务描述）；`dispatch.ps1 new` 先检索再判车道，命中注入提示词包 `## 记忆提示` 并存 `state.json.mem_hint`，检索不可用 `exit 4` 且不建运行目录；`run.ps1` 体检多一项「记忆检索可用」，给 `-Task` 就当场打命中结论并落 `work\_memory-hint.md`。验收：`new` 带记忆段 exit 0；临时改名检索脚本后 `new` exit 4 且运行目录数不变；`run.ps1` 全绿 30 项。
+
+- 2026-12-11 核瘦身 + 公开仓禁令上台：核从 19 条砍到只剩「本文件 / `RULES.md` / 角色卡里没有」的少数几条——原来那 17 条与本文件逐条同义，等于把规则抄了第二份，`mustMatch 11 件` 这种过时计数就是漂移证据。同时把「推 GitHub 只推脱敏副本、正本不挂远端」写进禁止段（此前只在我脑子里和技能文档里），核里就不必再占位。**〔已被 12-12 取代：mustMatch 11 件 → 12 件——见下条 12-11 哈希清单；本行原文保留不改〕**
+
+- 2026-12-11 记忆检索上硬门 + 常驻硬禁：在「何时读什么」加一行——任何任务动手前必须先跑 `search-memory.ps1 -Query "<任务关键词>"`，命中照办、无命中也要写明「查过记忆、无命中」；另新增「常驻硬禁」五条（护栏可能未接线 / 建仓须问人 / mustMatch 改完的 Hash→sync→push 顺序 / `pwsh -File` 传参与 `Mandatory` 挂起 / `Set-Content` 拼接与 UTF-8），因为它们最贵又最易被表面任务盖住，不依赖检索命中。起因：核不随宿主注入，「忘了会出事」的结论只有被想起才生效。
+- 2026-12-11 记忆改三层：核（≤3.5 KB / ≤20 条 / 单条 ≤60 字）＋ 归档分卷（单卷 ≤12 KB）＋ 索引（≤1 KB，索引+最重卷 ≤12 KB），旧的一条条长记忆按主题拆进四卷、原文逐字保留（40 条 0 丢失）；新增 `memory/README.md`（口径唯一真相）、`memory/lint-memory.ps1`（四条红线 + 块头字段 + 锚点可解析）、`memory/search-memory.ps1`（先核→索引→卷，只回锚点+结论）；`memory/MEMORY.md` 从 neverTouch 提升进 mustMatch（mustMatch 11→12），卷与索引走 docs 同步类；`run.ps1` 接入记忆体检。阈值借 `kb-project-spec-tables` 的 3.5 / 12 / 12 KB，不自造数。**〔已被 12-12 取代：条数线 20 → 30、单条 60 字 → 70 字——见上两条 12-12 变更记录；本行原文保留不改〕**
+- 2026-12-11 建仓须放行：新增禁止项「未经同意不得新建仓库，只能向已有仓添加」。起因是 2026-12-11 把「推一下 GitHub」理解成「给 skill 建个仓」，多出 `quick123-666/kb-project-spec-tables`，随后被要求撤销——需求是「往已有仓里加」，不是「开新仓」。
+- 2026-12-11 维护技能收进仓库：`dsh-dispatch-maintain` 的正本从飘在外面的 `user_skills\` 移到 `repo\tools\dsh-dispatch-maintain\`（随仓走、可追溯），`user_skills\` 那份降级为「可加载副本」；新增 `repo\tools\sync-maintain-skill.ps1` 单向同步（repo → user_skills，排除 `*.bak*`，副本更新则拒覆盖、需 `-Force` 并留 `.bak-`）。`tools\` 不进 mustMatch、不进四副本同步——它是仓库里的东西，不是运行现场。
+
+- 2026-12-11 哈希清单（S16）：新增 `control/hash-manifest.json` 登记 mustMatch 各件的期望 SHA256，`run.ps1 -UpdateHash` 重登记、`run.ps1` 每个副本自核——补上「几处一起改错也绿」的盲区；副本从三处扩到四处（加入会话根层），`run.ps1` 本身也进 `mustMatch`（此前它只活在会话根层，另三处跑的是旧版）。
+- 2026-12-11 方案闸下沉到脚本层：`gates` 从三布尔扩到四布尔（新增 `plan`），任何角色交 `ok` 都要 `plan=true`；`dispatch.ps1` 的提示词模板与校验同批改，避免「改了校验没改生成端」的假绿。
+- 2026-12-11 校准三处漂移：体检那句去掉绝对计数（写「全部检查项齐全」）；硬约束第 2 层补 `allowUnderDeny` 例外；方案闸进「必须」第 1 条与「何时读什么」的入口表。
+- 2026-12-11 新增「方案闸」：任何请求先出方案，人明确放行后才执行；待批期间只读不写。
+- 2026-12-11 引入「先闸后做」：接手闸 / 动工闸 / 放行闸 / 失败闸，闸门判定写进回执首行。
+- 2026-12-11 重写：由「索引 + 读取时机」改为执行清单；护栏现状前置；历史状态移 `docs/AGENTS-历史与状态.md`。
+- 2026-12-10 改名 `agent-team` → `dsh-dispatch-team`；移除 `.claude/` 侧资产，护栏四个脚本迁到 `control/guard/`。
+- 2026-12-10 建目录，单脑五帽形态落地。
+
+> 更早的架构说明、目录导览、实测记录、**四处**副本哈希口径见 `docs/AGENTS-历史与状态.md`（原写「三处」，12-11 哈希清单那轮扩到四处：加入会话根层）。
