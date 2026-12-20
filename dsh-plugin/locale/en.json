@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "dsh-dispatch-team four-layer guardrail",
+    "description": "Connects this project's control/guard/pre-tool-use.ps1 to the DSH tool-call gate: destructive commands, protected paths, and writes outside the project root are refused inside DSH too. The decision logic is not duplicated — it stays in that one script.",
+    "detail": "docs/DETAIL.md"
+  }
+}

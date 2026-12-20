@@ -1,0 +1,275 @@
+{
+  "$comment": "接线登记表：每个 tools\\*.ps1 必须有一条。kind = auto（流程自动触发）/ manual（人手动）/ task（计划任务）。evidence 是最近一次真实产出落点，max_age_days 超了只报 H7 警告，不红。",
+  "version": 1,
+  "entries": [
+    {
+      "script": "tools\\fast-log.ps1",
+      "caller": "tools\\gate.ps1 release 与 dispatch.ps1 submit 各调一次；-Ask 记「我问了什么」，人也可手动补",
+      "kind": "auto",
+      "caller_files": [
+        "tools\\gate.ps1",
+        "dispatch.ps1"
+      ],
+      "evidence": "memory\\fast\\_seq.json",
+      "assert": "\"last\":\\s*[1-9]",
+      "max_age_days": 7
+    },
+    {
+      "script": "tools\\consolidate.ps1",
+      "caller": "tools\\gate.ps1 release 与 dispatch.ps1 submit 各调一次 -Apply（2026-12-13 接）",
+      "kind": "auto",
+      "caller_files": [
+        "tools\\gate.ps1",
+        "dispatch.ps1"
+      ],
+      "evidence": "memory\\fast\\_state.json",
+      "assert": "\"lastSeq\":\\s*[0-9]+",
+      "max_age_days": 7
+    },
+    {
+      "script": "tools\\slow.ps1",
+      "caller": "tools\\gate.ps1 release 尾部按 20h 时间闸跑 daily -Apply；weekly 人手动出提案；另读 knowledge 库 work\\sessions（问答统计，-SessionsRoot 可改）",
+      "kind": "auto",
+      "caller_files": [
+        "tools\\gate.ps1"
+      ],
+      "evidence": "memory\\slow\\usage.json",
+      "assert": "\"lastDaily\":\\s*\"20",
+      "max_age_days": 7
+    },
+    {
+      "script": "tools\\gate.ps1",
+      "caller": "人手动：每次动工前 begin，验收后 release",
+      "kind": "manual",
+      "evidence": "work\\gate\\current.json",
+      "max_age_days": 7
+    },
+    {
+      "script": "tools\\hats.ps1",
+      "caller": "人手动：每个任务 begin / stage / pass / close",
+      "kind": "manual",
+      "evidence": "work\\workflow\\current.json",
+      "max_age_days": 7
+    },
+    {
+      "script": "tools\\mind.ps1",
+      "caller": "人手动：发现一条稳定偏好时写画像卡",
+      "kind": "manual",
+      "evidence": "memory\\cards",
+      "max_age_days": 30
+    },
+    {
+      "script": "tools\\test-holdout.ps1",
+      "caller": "人手动：改检索后抽查留出集",
+      "kind": "manual",
+      "evidence": "memory\\holdout-20261213.csv",
+      "max_age_days": 30
+    },
+    {
+      "script": "tools\\build-memory-index.ps1",
+      "caller": "人手动：改记忆结构后重建索引（-Check 可校验）",
+      "kind": "manual",
+      "evidence": "memory\\_index.md",
+      "max_age_days": 14
+    },
+    {
+      "script": "tools\\build-agents-core.ps1",
+      "caller": "人手动：改 memory\\home.md 后生成注入块",
+      "kind": "manual",
+      "evidence": "AGENTS.md",
+      "max_age_days": 14
+    },
+    {
+      "script": "tools\\make-9x16.ps1",
+      "caller": "人手动：把图裁成 9:16（旁路工具，不在五帽流程内）",
+      "kind": "manual",
+      "evidence": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\migrate-memory-to-wiki.ps1",
+      "caller": "人手动：一次性迁移（记忆卷 → 一卡一条），迁完不再跑",
+      "kind": "manual",
+      "evidence": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\sync-maintain-skill.ps1",
+      "caller": "人手动：把仓里的脚本同步进 dsh-dispatch-maintain skill",
+      "kind": "manual",
+      "evidence": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\test-memory.ps1",
+      "caller": "人手动：改记忆结构或回执契约后跑负例台",
+      "kind": "manual",
+      "evidence": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\test-account-isolation.ps1",
+      "caller": "人手动：改账号键/隔离写入后跑负例",
+      "kind": "manual",
+      "evidence": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\test-one-card-per-account.ps1",
+      "caller": "人手动：改一人一卡/租约后跑负例",
+      "kind": "manual",
+      "evidence": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\workcard.ps1",
+      "caller": "dispatch.ps1 New-Prompt 每次派单调一次 -AsText（2026-12-13 接）；人也可手动出卡；档0 另带 2 条全局画像卡（2026-12-14 接）",
+      "kind": "manual",
+      "caller_files": [
+        "dispatch.ps1"
+      ],
+      "evidence": "work\\cards",
+      "assert": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\backfill-kind.ps1",
+      "caller": "人手动一次性：历史卡回填 kind / evidence_ids（-DryRun 干跑，-Apply 写回并整目录备份）",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "work\\kind-backfill-*.md",
+      "assert": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\intent.ps1",
+      "caller": "人手动：出 memory\\router\\意图盘点-<日期>.md（审批原话 + 高频卡 + 已取代 + 缺口）",
+      "kind": "manual",
+      "evidence": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\distill-auto.ps1",
+      "caller": "计划任务 DSH-蒸馏周治理（每周五 19:37）：weekly 真跑 → run.ps1 -UpdateHash → sync.ps1 -Apply，任一步非 0 即停",
+      "kind": "task",
+      "caller_files": [],
+      "evidence": "work\\slow-proposals",
+      "assert": "",
+      "max_age_days": 8
+    },
+    {
+      "script": "tools\\revert.ps1",
+      "caller": "人手动：回退/覆盖已有产物的唯一入口；run.ps1 的 M7 核台账 work\\revert\\",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "work\\revert",
+      "assert": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\pst.ps1",
+      "caller": "人手动：流程盘点收口必写（set 写 md + _index.json + 锁 + git commit）；verify 给 build-agents-core -Check 之外的人手复核",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "<KNOWLEDGE_BASE>\\流程盘点\\_lock.json",
+      "assert": "\"eng\":\\s*\"process-stocktake\"",
+      "max_age_days": 30
+    },
+    {
+      "script": "tools\\docket.ps1",
+      "caller": "人/会话入口：一个会话多任务先建清单（AGENTS.md「多任务」节）；new 内部调 dispatch.ps1 new 建 run",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "work\\docket",
+      "assert": "\"id\":\\s*\"d-",
+      "max_age_days": 14
+    },
+    {
+      "script": "tools\\tasktable.ps1",
+      "caller": "人/角色手动：碰系统状态的活先还原再建表（agents\\builder.md「动作表」节、agents\\planner.md 步骤 2.1）；need 判要不要建表（四问定档，Q0 跑偏优先）、new 落模板、check 跑五条断言",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "tasktable\\模板-动作表.md",
+      "assert": "指法（唯一指到）",
+      "max_age_days": 30
+    },
+    {
+      "script": "tools\\cleanup-temp.ps1",
+      "caller": "计划任务 DSH-临时文件清理（每天 22:47）：-Apply 清过期快照目录 / 散落 .bak / 工作牌；人可手动加 -Days 预演",
+      "kind": "task",
+      "caller_files": [],
+      "evidence": "work\\cleanup",
+      "assert": "\"mode\":\\s*\"(dry-run|apply)\"",
+      "max_age_days": 2
+    },
+    {
+      "script": "tools\\tablegate.ps1",
+      "caller": "tools\\gate.ps1 begin -Target 时自动调（-Json 取该表 TOP3 写进闸块）；人手动可单独跑 -Target / -List / -SelfTest",
+      "kind": "auto",
+      "caller_files": [
+        "tools\\gate.ps1"
+      ],
+      "evidence": "work\\tablegate\\_last.json",
+      "assert": "\"target\":\\s*\"",
+      "max_age_days": 14
+    },
+    {
+      "script": "tools\\lint-ps1.ps1",
+      "caller": "run.ps1 的 H11 每次体检调一次；人手动可单独跑看全部红/黄项",
+      "kind": "auto",
+      "caller_files": [
+        "run.ps1"
+      ],
+      "evidence": "tools\\lint-ps1.ps1",
+      "assert": "写法检查",
+      "max_age_days": 30
+    },
+    {
+      "script": "tools\\reply.ps1",
+      "caller": "人/会话入口：出结论前把答复正文交给它渲染（自检号由脚本写入，同时写 work\\think-guard\\last.json 给 H10 核）",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "work\\think-guard\\last.json",
+      "assert": "\"sha256\":",
+      "max_age_days": 7
+    },
+    {
+      "script": "tools\\pcflow.ps1",
+      "caller": "人手动：AGENTS.md 「控制电脑：边做边画，收口即出图（Obsidian）」每步 new/step/close/check；-SelfTest 是自检",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "work\\pc-flow\\_index.json",
+      "assert": "\"status\"",
+      "max_age_days": 30
+    },
+    {
+      "script": "tools\\check-agents.ps1",
+      "caller": "run.ps1 的 H12 每次体检调一次（-Profile current）；人手动可 -Profile v2 / -DryRun / -AsJson 看八条断言",
+      "kind": "auto",
+      "caller_files": [
+        "run.ps1"
+      ],
+      "evidence": "control\\agents.spec.json",
+      "assert": "\"profiles\"",
+      "max_age_days": 30
+    },
+    {
+      "script": "tools\\test-agents.ps1",
+      "caller": "人手动：改 check-agents 的断言或 AGENTS 结构后跑 -SelfTest 十一例负例",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "",
+      "assert": "",
+      "max_age_days": 0
+    },
+    {
+      "script": "tools\\agents-smoke.ps1",
+      "caller": "人手动：-Fixtures 离线验证 AGENTS.md 能不能按序答出三道必答题（-Live 未实现）",
+      "kind": "manual",
+      "caller_files": [],
+      "evidence": "",
+      "assert": "",
+      "max_age_days": 0
+    }
+  ]
+}

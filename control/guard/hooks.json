@@ -1,0 +1,49 @@
+{
+  "$comment": "护栏接线（中立格式）。四个钩子的判定逻辑住在同目录的 .ps1 里；本文件只说「什么时候跑哪个」。DSH 侧由 dsh-plugin 直接调 pre-tool-use.ps1（不读本文件）；Claude Code 侧可以读本文件接上——格式是标准 Claude Code hooks 格式，改路径即可。",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"control/guard/session-start.ps1\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"control/guard/pre-tool-use.ps1\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"control/guard/post-tool-use.ps1\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"control/guard/stop.ps1\""
+          }
+        ]
+      }
+    ]
+  }
+}

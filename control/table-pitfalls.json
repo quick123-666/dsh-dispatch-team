@@ -1,0 +1,154 @@
+{
+  "$comment": "错例闸清单：按表/文件分组登记历史上真实犯过的错，每条必须绑一条现在能跑的判据（只写口号进不了库，tools\\tablegate.ps1 -SelfTest 会红）。用法：tools\\tablegate.ps1 -Target run.ps1 取该表 TOP3；tools\\gate.ps1 begin -Target run.ps1 自动写进当前闸块，高危未 -Ack 开不了闸。与工作牌分工：工作牌管「这轮任务的同类错」，这里管「这张表的结构性错」。",
+  "version": 1,
+  "updated": "2026-12-18",
+  "tables": [
+    {
+      "target": "run.ps1",
+      "aliases": [ "run" ],
+      "note": "体检入口：S15 / S16 / G1 / G2 / H1–H8 / M1–M7",
+      "pitfalls": [
+        {
+          "id": "P-RUN-01",
+          "severity": "高",
+          "error": "帽映射是两份真源：run.ps1 的 $hatMap 与 tools\\hats.ps1 的 Get-Hat。加帽或改阶段只改一处 → run.ps1 报「帽子与阶段不匹配（H2）」，阶段机当场锁死。",
+          "check": "pwsh -NoProfile -File .\\run.ps1（H2 必须绿）；改阶段时 tools\\hats.ps1 的 Get-Hat 与 run.ps1 的 $hatMap 两处同改",
+          "evidence": "2026-12-18 加 tend 帽只改 hats.ps1，run.ps1 报 H2（stage=tend hat=slow）；补 $hatMap 后转绿"
+        },
+        {
+          "id": "P-RUN-02",
+          "severity": "高",
+          "error": "改 mustMatch 前没落新快照目录，或复用旧目录、只往里加文件：G1 认「快照文件 mtime 或所在目录创建时间 ≥ 上次提交」，旧目录必被拒。",
+          "check": "pwsh -NoProfile -File .\\run.ps1 -UpdateHash（不得出现「拒绝重登记（动工闸 G1）」）",
+          "evidence": "2026-12-18 16:06 复用上午的快照目录被 G1 拒，新落 custody-20261218-1606 才过"
+        },
+        {
+          "id": "P-RUN-03",
+          "severity": "中",
+          "error": "改完 mustMatch 直接 sync、没先 -UpdateHash → 每个副本报「哈希清单不符（S16）」，看着像同步坏了，其实是清单过期。",
+          "check": "pwsh -NoProfile -File .\\run.ps1 输出须含「哈希清单：相符（N 件）」",
+          "evidence": "2026-12-18 同一轮连撞三次 S16 假红，都是漏了 -UpdateHash"
+        }
+      ]
+    },
+    {
+      "target": "AGENTS.md",
+      "aliases": [ "AGENTS" ],
+      "note": "每轮注入面：gate / hats / memory-core 三块都由脚本生成",
+      "pitfalls": [
+        {
+          "id": "P-AG-01",
+          "severity": "高",
+          "error": "手改 AGENTS 里的 hats / gate / memory-core 注入块（看着只是补一行）→ H1 或 M4 立刻红；块只能由 hats.ps1、gate.ps1、build-agents-core.ps1 重写。",
+          "check": "pwsh -NoProfile -File .\\tools\\hats.ps1 check 与 .\\tools\\gate.ps1 check 都 exit 0",
+          "evidence": "2026-12-17 登记 think-guard 时想手改注入口径，被 H1 拦下"
+        },
+        {
+          "id": "P-AG-02",
+          "severity": "中",
+          "error": "每次 stage 都重写 hats 块 → AGENTS 哈希变；没重登记 + 同步就拿来验收，S15 / S16 双红，还会误报 M7 回退。",
+          "check": "pwsh -NoProfile -File .\\run.ps1 -UpdateHash 之后 .\\run.ps1 exit 0（副本一致 + 哈希相符）",
+          "evidence": "2026-12-18 每轮 stage 后都要 UpdateHash + sync 才转绿"
+        }
+      ]
+    },
+    {
+      "target": "control\\copies.json",
+      "aliases": [ "copies.json", "copies" ],
+      "note": "四副本清单；neverTouch，sync 故意不同步它",
+      "pitfalls": [
+        {
+          "id": "P-CP-01",
+          "severity": "高",
+          "error": "只改一处 copies.json → 四副本算出不同的件数，S15 反而看似全绿；改它必须 repo / desktop / chat / template 四处手改，改完对一眼哈希。",
+          "check": "四处 control\\copies.json 的 SHA256 相同；pwsh -NoProfile -File .\\run.ps1 输出「副本一致（4 处 × N 文件）」",
+          "evidence": "2026-12-12 抄件数导致 memory\\MEMORY.md 留到过期"
+        }
+      ]
+    },
+    {
+      "target": "control\\wiring.json",
+      "aliases": [ "wiring.json", "wiring" ],
+      "note": "接线登记表；run.ps1 的 H6 逐条机械校验",
+      "pitfalls": [
+        {
+          "id": "P-WW-01",
+          "severity": "中",
+          "error": "新增 tools\\*.ps1 没登记 → H6 红「tools 下有未登记脚本」；kind=auto 给的 caller_files 里搜不到脚本名 → H6 红「调用边是假的」。",
+          "check": "pwsh -NoProfile -File .\\run.ps1 输出「接线：接线登记 N 条」且无 H6 行",
+          "evidence": "2026-12-13 起 H6 强校验；2026-12-18 tablegate 登记为第 25 条"
+        },
+        {
+          "id": "P-WW-02",
+          "severity": "低",
+          "error": "登记了不存在的脚本、caller 为空、kind 写成中文「自动化 / 手动」→ H6 红。kind 只认 auto / manual / task。",
+          "check": "pwsh -NoProfile -File .\\run.ps1（看 H6 段）",
+          "evidence": "2026-12-13 实测"
+        }
+      ]
+    },
+    {
+      "target": "work\\workflow\\current.json",
+      "aliases": [ "workflow", "workflow\\current.json" ],
+      "note": "七帽阶段真源；只能由 tools\\hats.ps1 写",
+      "pitfalls": [
+        {
+          "id": "P-WF-01",
+          "severity": "中",
+          "error": "close 必须在 stage=tend 时直接调；先 stage -To close 会被 hats.ps1 判非法跳转，状态卡在 close 前，只能重开 begin 重走。",
+          "check": "pwsh -NoProfile -File .\\tools\\hats.ps1 show（阶段已是 tend）再 close",
+          "evidence": "2026-12-18 15:5x 先 stage -To close 报错，重开 begin 才走通"
+        },
+        {
+          "id": "P-WF-02",
+          "severity": "低",
+          "error": "pass 只在 review / tend 阶段有效；build 阶段交 pass 直接 exit 2。",
+          "check": "pwsh -NoProfile -File .\\tools\\hats.ps1 show 看准阶段再交 pass",
+          "evidence": "hats.ps1:200 的 stage 白名单"
+        }
+      ]
+    },
+    {
+      "target": "work\\gate\\current.json",
+      "aliases": [ "gate\\current.json", "gate" ],
+      "note": "当前闸真源；只能由 tools\\gate.ps1 写",
+      "pitfalls": [
+        {
+          "id": "P-GT-01",
+          "severity": "中",
+          "error": "手改 current.json 的字段（比如补一句验收）却不再生成 AGENTS 块 → M4 红「闸块过期」；只能 begin / release 重新生成。",
+          "check": "pwsh -NoProfile -File .\\tools\\gate.ps1 check 输出「闸块与真源一致」",
+          "evidence": "gate.ps1 check 与 run.ps1 的 M4"
+        }
+      ]
+    },
+    {
+      "target": "control\\hash-manifest.json",
+      "aliases": [ "hash-manifest.json", "hash-manifest" ],
+      "note": "S16 清单；-UpdateHash 生成，手改必漂移",
+      "pitfalls": [
+        {
+          "id": "P-HM-01",
+          "severity": "中",
+          "error": "手改清单或让它与文件不同步 → S16；清单改动要单独提交，塞进别的提交里会出现标题与内容不符的提交。",
+          "check": "pwsh -NoProfile -File .\\run.ps1 -UpdateHash 之后 .\\run.ps1 报「哈希清单：相符」",
+          "evidence": "2026-12-11 清单改动被塞进「脱敏」提交，标题与内容不符"
+        }
+      ]
+    },
+    {
+      "target": "_snapshots",
+      "aliases": [ "snapshots" ],
+      "note": "仓外快照根；G1 的唯一凭据",
+      "pitfalls": [
+        {
+          "id": "P-SN-01",
+          "severity": "高",
+          "error": "想「整理」快照：把旧目录清空复用、或按日期合并目录 → 目录创建时间早于上次提交，-UpdateHash 必被 G1 拒；快照只增不改。",
+          "check": "pwsh -NoProfile -File .\\run.ps1 -UpdateHash（不得报动工闸 G1）",
+          "evidence": "2026-12-18 16:06 的 G1 拒绝就是复用旧目录造成的"
+        }
+      ]
+    }
+  ]
+}

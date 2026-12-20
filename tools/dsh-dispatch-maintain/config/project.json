@@ -1,0 +1,115 @@
+{
+  "$comment": "dsh-dispatch-team 的维护面：一个仓库 + 三处副本 + 一套规范表。本文件是唯一的路径清单，脚本只读它，不许在脚本里硬编码路径。",
+  "project": "dsh-dispatch-team",
+  "memoryRoot": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo\\memory",
+  "memoryRootNote": "记忆是单点真源（2026-12-12）：其余三份副本的 memory\\ 是 junction 指向它，所以记忆目录**不进同步白名单** —— 同步过去等于自己覆盖自己。口径细节看 memory\\README.md。",
+  "remote": "quick123-666/dsh-dispatch-team",
+  "$remoteNote": "正本仓（copies.role=truth+push 那处）自 2026-12-11 起**不挂任何 git 远端**：对外两个远端都只收脱敏副本，正本历史不出本机。这个字段只给 push.ps1 拼 URL 与 gh api 回读用。",
+  "gitea": {
+    "$comment": "本机 Gitea 那条推送线：推的是**脱敏副本**（原仓含本机绝对路径与用户名，不适合推）。skills.push.ps1 -Remote gitea 走这条路：先跑 dsh-plugin/sanitize.mjs 脱敏（残留检查 + 副本自检），再用 gitea-local-push skill 的 push.mjs 推（自带推送前闸与远端 sha 回读）。GitHub 那条线复用同一套脱敏与建副本逻辑，只换远端 URL 与推手。",
+    "url": "<GITEA_URL>/admin/dsh-dispatch-team.git",
+    "skill": "C:\\Users\\<USER>\\.dsh\\skills\\gitea-local-push",
+    "workRoot": "<PUSH_WORK_ROOT>",
+    "$workRootNote": "脱敏副本的落脚点。**不能是 %TEMP%**：%TEMP% 在 AppData 下，而护栏 deny 规则含 `**\\AppData\\**`，副本里的护栏自检会把「根内写」也拒掉，verify-guard 报 FAIL 7 组（2026-12-11 实测）。"
+  },
+  "projectDir": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team",
+  "copies": [
+    {
+      "name": "repo",
+      "path": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo",
+      "role": "truth+push",
+      "note": "唯一真相源与 GitHub 推送源，含 .git"
+    },
+    {
+      "name": "desktop",
+      "path": "<PROJECT>",
+      "role": "dsh-runtime",
+      "note": "dsh 正在运行的副本，有 work/ 与 logs/ 现场，只按白名单同步"
+    },
+    {
+      "name": "chat",
+      "path": "<WORKSPACE>",
+      "role": "chat-level",
+      "note": "骨架直接住在该会话根层，同层还有其它项目目录，只碰白名单文件"
+    },
+    {
+      "name": "template",
+      "path": "<KNOWLEDGE_BASE>\\9-Templates\\Agent团队脚手架",
+      "role": "distribute",
+      "note": "库内分发模板"
+    }
+  ],
+  "mustMatch": [
+    "run.ps1",
+    "AGENTS.md",
+    "RULES.md",
+    "docs\\DSH护栏接法.md",
+    "control\\routing.md",
+    "dispatch.ps1",
+    "control\\guard\\pre-tool-use.ps1",
+    "control\\guard\\hooks.json",
+    "dsh-plugin\\index.js",
+    "dsh-plugin\\verify-guard.mjs",
+    "dsh-plugin\\verify-rules-source.mjs"
+  ],
+  "mirror": [
+    "work\\gate\\current.json",
+    "work\\workflow\\current.json",
+    "work\\slow-proposals"
+  ],
+  "$mirrorNote": "状态镜像（2026-12-13）：闸与六帽的阶段记录是**机器生成的状态文件**，不是契约面，所以不进 mustMatch、也不参与哈希比对；但四副本的 run.ps1 都读本地的这一份，不镜像就每次手工复制（chat 副本曾因此 M4/H1 红）。sync.ps1 只把这两个文件当镜像搬，绕过 neverTouch 的 work\\ 一条（仅限这些镜像条目），其余 work\\ 仍然不碰。目录条目（2026-12-13 加 work\\slow-proposals）按源里现有文件逐个展开，只增改、不删目标多余文件。",
+  "docs": [
+    "README.md",
+    "README.en.md",
+    "docs\\踩坑-骨架与护栏.md",
+    "docs\\AGENTS-历史与状态.md",
+    "control\\hash-manifest.json",
+    "control\\guard\\stop.ps1",
+    "control\\guard\\session-start.ps1",
+    "control\\memory-model.md",
+    "control\\how-we-work.md",
+    "control\\roster.md",
+    "playbooks\\content.md",
+    "playbooks\\product.md",
+    "playbooks\\growth.md",
+    "tools\\build-agents-core.ps1",
+    "tools\\gate.ps1",
+    "tools\\fast-log.ps1",
+    "tools\\hats.ps1",
+    "tools\\slow.ps1",
+    "tools\\workcard.ps1",
+    "tools\\backfill-kind.ps1",
+    "tools\\intent.ps1",
+    "docs\\蒸馏定义.md",
+    "tools\\consolidate.ps1",
+    "tools\\build-memory-index.ps1",
+    "tools\\pst.ps1",
+    "control\\wiring.json",
+    "control\\table-pitfalls.json",
+    "tools\\tasktable.ps1",
+    "tools\\tablegate.ps1",
+    "tools\\lint-ps1.ps1",
+    "tools\\reply.ps1",
+    "tools\\pcflow.ps1"
+  ],
+  "neverTouch": [
+    "control\\write-scope.json",
+    "control\\copies.json",
+    "memory\\",
+    "work\\",
+    "logs\\",
+    "*.bak-*",
+    ".git\\",
+    ".obsidian\\"
+  ],
+  "tables": {
+    "expect": {
+      "SDP": 69,
+      "SDD": 50,
+      "CODE": 55,
+      "PLAN": 57,
+      "PITFALL": 45
+    },
+    "lintSkill": "<APPDATA>/<APP>\\User Data\\Default\\.<APP>\\agent_mode\\workspace\\.user_skills\\kb-project-spec-tables"
+  }
+}

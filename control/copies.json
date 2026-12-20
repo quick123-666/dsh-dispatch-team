@@ -1,0 +1,45 @@
+{
+  "$comment": "骨架的四份副本清单。run.ps1 读它比对 mustMatch 的哈希是否处处一致（S15），并核 control\\hash-manifest.json 的登记值（S16）。路径不存在就跳过。记忆（memory\\，一卡一条 + junction 单点真源）整组不进 mustMatch 与同步，见 memoryRoot。本文件属 neverTouch：sync 不同步它，改它要四处手改（repo / desktop / chat / template）。",
+  "memoryRoot": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo",
+  "memoryRootNote": "记忆唯一真源。2026-12-12 起：四份副本的 memory/ 全部合并到这一份，其余三份的 memory\\ 是 junction（目录联接）指向它。改记忆只改 memoryRoot 这一处。",
+  "copies": [
+    {
+      "name": "repo",
+      "path": "<KNOWLEDGE_BASE>\\3-Projects\\dsh-dispatch-team\\repo"
+    },
+    {
+      "name": "desktop",
+      "path": "<PROJECT>"
+    },
+    {
+      "name": "chat",
+      "path": "<WORKSPACE>"
+    },
+    {
+      "name": "template",
+      "path": "<KNOWLEDGE_BASE>\\9-Templates\\Agent团队脚手架"
+    }
+  ],
+  "mustMatch": [
+    "run.ps1",
+    "AGENTS.md",
+    "RULES.md",
+    "docs\\DSH护栏接法.md",
+    "control\\routing.md",
+    "dispatch.ps1",
+    "control\\guard\\pre-tool-use.ps1",
+    "control\\guard\\hooks.json",
+    "dsh-plugin\\index.js",
+    "dsh-plugin\\verify-guard.mjs",
+    "dsh-plugin\\verify-rules-source.mjs"
+  ],
+  "mirror": [
+    "work\\gate\\current.json",
+    "work\\workflow\\current.json"
+  ],
+  "$mirrorNote": "状态镜像（2026-12-13）：闸与六帽阶段记录是机器生成的状态文件，不进 mustMatch、不参与哈希比对；但四份副本的 run.ps1 都读本地的这一份，不镜像就得每次手工复制。sync.ps1 只搬这两个精确路径，work\\ 其余内容仍不碰。",
+  "mayDiffer": [
+    "README.md",
+    "control\\write-scope.json"
+  ]
+}

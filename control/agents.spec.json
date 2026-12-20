@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "comment": "AGENTS.md 的结构真源。check-agents.ps1 只从这里读阈值，不硬编码。current=正本现用口径（2026-12-20 采纳 v2.2，150 行/18KB 含四块注入）；legacy=换版前的旧阈值，留作回退对照。sentence/pointer/stale 三组是语义可判断据。",
+  "profiles": {
+    "current": {
+      "max_lines": 150,
+      "max_bytes": 18432,
+      "required_tokens": [ "默认三根", "3-Debug", "0-Inbox" ],
+      "min_sentence_len": 12,
+      "action_words": [ "先", "跑", "调", "写", "改", "退", "查", "判", "落", "发", "核", "读" ],
+      "pointers_min_lines": 5,
+      "pointers_max_todo": 2,
+      "stale_days": 7,
+      "blocks": [
+        "gate",
+        "hats",
+        "memory-core",
+        "handoff"
+      ],
+      "pointers": [
+        "docs\\命令-全表.md",
+        "docs\\多任务与循环上限.md",
+        "docs\\控制电脑流程图.md"
+      ],
+      "external_ok": [
+        "sync.ps1",
+        "push.ps1",
+        "status.ps1"
+      ]
+    },
+    "legacy": {
+      "max_lines": 130,
+      "max_bytes": 16384,
+      "required_tokens": [
+        "默认三根",
+        "3-Debug",
+        "0-Inbox"
+      ],
+      "min_sentence_len": 12,
+      "action_words": [ "先", "跑", "调", "写", "改", "退", "查", "判", "落", "发", "核", "读" ],
+      "pointers_min_lines": 5,
+      "pointers_max_todo": 2,
+      "stale_days": 7,
+      "blocks": [
+        "gate",
+        "hats",
+        "memory-core",
+        "handoff"
+      ],
+      "pointers": [
+        "docs\\命令-全表.md",
+        "docs\\多任务与循环上限.md",
+        "docs\\控制电脑流程图.md"
+      ],
+      "external_ok": [
+        "sync.ps1",
+        "push.ps1",
+        "status.ps1"
+      ]
+    }
+  }
+}
